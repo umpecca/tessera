@@ -122,11 +122,14 @@ export function createNativeApp(dependencies, platform = globalThis) {
     const commands = { palette: () => dependencies.palette().openCommandPalette(), windows: () => dependencies.windows().openWindowList(),
       sessions: () => dependencies.sessionList().openSessionList(), settings: () => dependencies.settings().openSettingsModal() };
     if (Object.hasOwn(commands, command)) { await commands[command](); return { ok: true }; }
-    if (command === "key") {
+    if (command === "key" || command === "controlEnter") {
       // Never send keys through a web dialog, editor or unrelated pane.
       if ([...platform.document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(node => node.getClientRects().length)) return { ok: false };
-      const rect = dependencies.desktop().getActivePane(), init = nativeTerminalKey(payload);
-      if (!rect || rect.kind !== "terminal" || !init) return { ok: false };
+      const rect = dependencies.desktop().getActivePane();
+      if (rect?.kind !== "terminal") return { ok: false };
+      const init = command === "controlEnter" ? { key: "Enter", code: "Enter", ctrlKey: true } : nativeTerminalKey(payload);
+      if (!init) return { ok: false };
+      if (command === "controlEnter" && (!rect.terminal?.term || !rect.terminalContainer?.contains(platform.document.activeElement))) return { ok: false };
       dependencies.phone().sendPhoneKey(rect.id, init);
       return { ok: true };
     }

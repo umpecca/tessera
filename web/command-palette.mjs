@@ -135,6 +135,7 @@ export function createPalette(dependencies, platform = globalThis) {
     commands.push({ id: "new-browser", label: "New Browser", hint: "localhost development server", run: () => dependencies.desktop().createBrowserPane() });
     commands.push({ id: "new-vnc", label: "New VNC", hint: "remote desktop", run: () => dependencies.desktop().createVNCPane() });
     commands.push({ id: "new-rdp", label: "New RDP", hint: "Windows remote desktop", run: () => dependencies.desktop().createRDPPane() });
+    commands.push({ id: "new-tn3270", label: "New 3270", aliases: ["tn3270", "mainframe", "3270 terminal"], hint: "mainframe terminal", run: () => dependencies.desktop().createTN3270Pane() });
     commands.push({ id: "next-window", label: "Next Window", hint: "Ctrl+]", run: () => dependencies.interactions().focusAdjacentPane(1) });
     commands.push({ id: "previous-window", label: "Previous Window", hint: "Ctrl+[", run: () => dependencies.interactions().focusAdjacentPane(-1) });
     const visiblePaneCount = dependencies.desktop().rectangles.filter((rect) => rect.kind !== "pending" && !rect.minimized).length;
@@ -226,7 +227,7 @@ export function createPalette(dependencies, platform = globalThis) {
     for (const rect of panes) {
       commands.push({
         label: dependencies.menus().workspaceMenuLabel(rect),
-        icon: rect.kind === "rdp" || rect.kind === "vnc" ? "remote"
+        icon: rect.kind === "rdp" || rect.kind === "vnc" || rect.kind === "tn3270" ? "remote"
           : rect.kind === "terminal" || rect.kind === "browser" ? rect.kind : "window",
         hint: rect.minimized ? "window, minimized" : "window",
         run: () => {
@@ -445,6 +446,7 @@ export function createPalette(dependencies, platform = globalThis) {
       "new-browser": "NB",
       "new-vnc": "NV",
       "new-rdp": "NR",
+      "new-tn3270": "N3",
       "manage-shortcuts": "CS",
       "next-window": "NX",
       "previous-window": "PW",

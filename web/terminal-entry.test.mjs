@@ -1217,12 +1217,14 @@ test("real WASM modifyOtherKeys level 2 and Shift capture, read from the core", 
   };
   const key = (fields) => term.encodeKeyEvent(terminalKittyKeyEvent({ key: "", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...fields }, { action: "press" }), 0);
   const altEnter = { key: "Enter", code: "Enter", altKey: true };
+  const ctrlEnter = { key: "Enter", code: "Enter", ctrlKey: true };
   try {
     assert.equal(term.modifyOtherKeys(), false);
     assert.equal(key(altEnter), "\x1b\r", "ordinary encoding");
     write("\x1b[>4;2m");
     assert.equal(term.modifyOtherKeys(), true);
     assert.equal(key(altEnter), "\x1b[27;3;13~", "modifyOtherKeys level 2");
+    assert.equal(key(ctrlEnter), "\x1b[27;5;13~");
     assert.equal(key({ key: "a", code: "KeyA" }), "a", "plain text stays text");
     write("\x1b[>4m");
     assert.equal(key(altEnter), "\x1b\r", "and back");
@@ -1270,6 +1272,7 @@ test("real WASM Kitty keyboard encoding, from browser key events", async () => {
       [k({ key: "Tab", code: "Tab", shiftKey: true }), "\x1b[9;2u"],
       [k({ key: "Enter", code: "Enter" }), "\r"],
       [k({ key: "Enter", code: "Enter", shiftKey: true }), "\x1b[13;2u"],
+      [k({ key: "Enter", code: "Enter", ctrlKey: true }), "\x1b[13;5u"],
       [k({ key: "Backspace", code: "Backspace" }), "\x7f"],
       [k({ key: "Backspace", code: "Backspace", ctrlKey: true }), "\x1b[127;5u"],
       [k({ key: "a", code: "KeyA", altKey: true }), "\x1b[97;3u"],

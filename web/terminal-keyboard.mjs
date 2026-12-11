@@ -115,21 +115,22 @@ export function shouldIsolateMacTerminalPasteKeydown(event, options = {}) {
   );
 }
 
-// Control codes for keystrokes ghostty-web drops instead of encoding.
+// Control codes for keystrokes that need special handling in ordinary mode.
 //
-// Its key handler returns early for Ctrl+V so the browser can deliver a paste
+// ghostty-web returns early for Ctrl+V so the browser can deliver a paste
 // event, which is right where Ctrl is the paste accelerator. On an Apple
 // keyboard it is not — Command is — so the early return leaves Ctrl+V dead:
 // nothing pastes, and the application never receives ^V either. Terminal.app
 // sends it, and a TUI editor that binds paste to ^V needs it, so Tessera
 // encodes it here. Every other Ctrl+letter already reaches the encoder.
 export function terminalControlSequence(event, options = {}) {
-  if (!event || !options.appleKeyboard) {
+  if (!event?.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
     return null;
   }
-  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
-    return null;
-  }
+  // The native iPad app forwards Ctrl+Return as a distinct key. The negotiated
+  // protocols handle it first; use CSI u for this chord in ordinary mode.
+  if (options.nativeIPad && event.code === "Enter") return "\x1B[13;5u";
+  if (!options.appleKeyboard) return null;
   const isV = event.key?.toLowerCase() === "v" || event.code === "KeyV";
   return isV ? "\x16" : null;
 }

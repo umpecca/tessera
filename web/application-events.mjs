@@ -19,6 +19,7 @@ import { createForegroundFocus } from "./foreground-focus.mjs";
  *   settings: () => ReturnType<typeof import("./settings-view.mjs").createSettings>,
  *   switcher: () => ReturnType<typeof import("./window-switcher-view.mjs").createSwitcher>,
  *   terminal: () => ReturnType<typeof import("./terminal-view.mjs").createTerminal>,
+ *   tn3270: () => ReturnType<typeof import("./tn3270-view.mjs").createTn3270>,
  *   vnc: () => ReturnType<typeof import("./vnc-view.mjs").createVnc>,
  *   windows: () => ReturnType<typeof import("./window-list-view.mjs").createWindows>,
  *   workspace: () => ReturnType<typeof import("./workspace-lifecycle.mjs").createWorkspace>,
@@ -117,6 +118,7 @@ export function createEvents(dependencies, platform = globalThis) {
       dependencies.navigation().shortcutsUI.close();
       for (const rect of dependencies.desktop().rectangles) {
         dependencies.vnc().disposeVNCPane(rect);
+        dependencies.tn3270().disposeTN3270Pane(rect);
         dependencies.rdpView().disposeRDPPane(rect);
         rect.terminal?.files?.dispose();
       }

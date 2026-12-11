@@ -1571,14 +1571,16 @@ pre {
 }
 
 .window-body.is-vnc,
-.window-body.is-rdp {
+.window-body.is-rdp,
+.window-body.is-tn3270 {
   cursor: default;
   user-select: none;
   background: #202020;
 }
 
 .vnc-pane,
-.rdp-pane {
+.rdp-pane,
+.tn3270-pane {
   position: relative;
   display: grid;
   grid-template-rows: 34px minmax(0, 1fr);
@@ -1670,7 +1672,9 @@ button.rdp-video.is-active {
 .vnc-screen,
 .vnc-message,
 .rdp-screen,
-.rdp-message {
+.rdp-message,
+.tn3270-screen,
+.tn3270-message {
   grid-row: 2;
   min-width: 0;
   min-height: 0;
@@ -1691,7 +1695,8 @@ button.rdp-video.is-active {
 }
 
 .vnc-message,
-.rdp-message {
+.rdp-message,
+.tn3270-message {
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1702,17 +1707,150 @@ button.rdp-video.is-active {
 }
 
 .vnc-message.is-error,
-.rdp-message.is-error {
+.rdp-message.is-error,
+.tn3270-message.is-error {
   color: var(--danger-text, #b00020);
 }
 
 .vnc-message[hidden],
 .vnc-screen[hidden],
+.tn3270-message[hidden],
+.tn3270-screen[hidden],
 .vnc-dialog[hidden],
 .rdp-message[hidden],
 .rdp-screen[hidden],
 .rdp-dialog[hidden] {
   display: none;
+}
+
+/* TN3270: a fixed grid of cells, scaled to fit (tn3270-view.mjs sets the
+   font size), on the black of a 3279 display whatever the theme. */
+.tn3270-screen {
+  --tn3270-blue: #6a9bff;
+  --tn3270-red: #ff5a5a;
+  --tn3270-pink: #ff78ff;
+  --tn3270-green: #3ae05a;
+  --tn3270-turquoise: #40e0d0;
+  --tn3270-yellow: #ffff55;
+  --tn3270-white: #f2f2f2;
+  --tn3270-black: #000;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  overflow: hidden;
+  background: #000;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.tn3270-screen.is-zoomed {
+  display: block;
+  overflow: auto;
+}
+
+.tn3270-screen.is-alarm {
+  animation: tn3270-alarm 0.25s ease-out;
+}
+
+@keyframes tn3270-alarm {
+  from { box-shadow: inset 0 0 0 3px var(--tn3270-yellow); }
+  to { box-shadow: inset 0 0 0 3px transparent; }
+}
+
+.tn3270-grid {
+  flex: none;
+  margin: 0 auto;
+  /* The terminal font: monospace, as a cell grid needs. The size is set
+     from the pane's size by tn3270-view.mjs. */
+  font-family: var(--tessera-mono-font);
+  font-variant-ligatures: none;
+  cursor: text;
+}
+
+.tn3270-rows,
+.tn3270-oia {
+  white-space: pre;
+}
+
+.tn3270-rows.is-nvt {
+  white-space: pre-wrap;
+  color: var(--tn3270-green);
+}
+
+.tn3270-rows span { color: var(--tn3270-green); }
+.tn3270-rows .is-blue { color: var(--tn3270-blue); }
+.tn3270-rows .is-red { color: var(--tn3270-red); }
+.tn3270-rows .is-pink { color: var(--tn3270-pink); }
+.tn3270-rows .is-turquoise { color: var(--tn3270-turquoise); }
+.tn3270-rows .is-yellow { color: var(--tn3270-yellow); }
+.tn3270-rows .is-white { color: var(--tn3270-white); }
+.tn3270-rows .is-black { color: var(--tn3270-black); }
+.tn3270-rows .is-intense { font-weight: 700; }
+.tn3270-rows .is-underline { text-decoration: underline; }
+.tn3270-rows .is-blink { animation: tn3270-blink 1s steps(1) infinite; }
+
+/* Reverse video draws the text in the background colour over its own. */
+.tn3270-rows .is-reverse:not(.is-cursor) {
+  color: #000;
+  background: var(--tn3270-green);
+}
+.tn3270-rows .is-reverse.is-blue:not(.is-cursor) { background: var(--tn3270-blue); }
+.tn3270-rows .is-reverse.is-red:not(.is-cursor) { background: var(--tn3270-red); }
+.tn3270-rows .is-reverse.is-pink:not(.is-cursor) { background: var(--tn3270-pink); }
+.tn3270-rows .is-reverse.is-turquoise:not(.is-cursor) { background: var(--tn3270-turquoise); }
+.tn3270-rows .is-reverse.is-yellow:not(.is-cursor) { background: var(--tn3270-yellow); }
+.tn3270-rows .is-reverse.is-white:not(.is-cursor) { background: var(--tn3270-white); }
+
+@keyframes tn3270-blink {
+  50% { visibility: hidden; }
+}
+
+.tn3270-rows .is-cursor {
+  color: #000;
+  background: var(--tn3270-green);
+}
+
+.tn3270-screen:not(:focus-within) .tn3270-rows .is-cursor {
+  color: inherit;
+  background: none;
+  outline: 1px solid var(--tn3270-green);
+  outline-offset: -1px;
+}
+
+.tn3270-rows .is-cursor.is-insert {
+  color: inherit;
+  background: linear-gradient(to top, var(--tn3270-green) 22%, transparent 22%);
+}
+
+.tn3270-oia {
+  display: flex;
+  gap: 2ch;
+  border-top: 1px solid #2d6f3a;
+  color: var(--tn3270-turquoise);
+}
+
+.tn3270-oia-state {
+  color: var(--tn3270-yellow);
+}
+
+.tn3270-oia-position {
+  margin-left: auto;
+}
+
+.tn3270-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
 }
 
 .vnc-dialog,

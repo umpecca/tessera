@@ -67,6 +67,9 @@ that runs terminals or migrate existing workspaces. See [CLI sign-in](docs/sign-
 - **VNC and RDP panes** for remote desktops, with H.264 video, full color
   (4:4:4), sharp Retina rendering and RDP sessions kept on the host. See
   [VNC and RDP panes](docs/vnc-and-rdp.md).
+- **3270 panes** for IBM mainframe hosts over TN3270 and TN3270E, with TLS,
+  models 2-5 and the screen scaled to fit the window. See
+  [3270 panes](docs/tn3270.md).
 - **Phone and iPad** use: a phone view of your terminals, touch controls, a Home
   Screen web app and Local HTTPS. See [Remote access](docs/remote-access.md).
 - **Optional sign-in** with the host account or Tessera accounts. See
@@ -191,7 +194,7 @@ reverse proxies and HTTP hardening, tray builds and macOS notes.
   [terminal file transfers](docs/terminal-files.md),
   [terminal core](docs/terminal-core.md)
 - [Workspace](docs/workspace.md), [Browser pane](docs/browser-pane.md),
-  [VNC and RDP panes](docs/vnc-and-rdp.md)
+  [VNC and RDP panes](docs/vnc-and-rdp.md), [3270 panes](docs/tn3270.md)
 - [Remote access](docs/remote-access.md) (iPad, phone view, Local HTTPS),
   [Sign-in](docs/sign-in.md)
 - [Deployment](docs/deployment.md), [Development and releases](docs/development.md)

@@ -47,7 +47,7 @@ const commandIcons = {
   screensaver: "screensaver", "polygon-screensaver": "screensaver", "deskbar-button-toggle": "deskbar",
   "save-clipboard": "clipboard", "delete-clipboard-save": "trash", settings: "settings",
   "manage-shortcuts": "keyboard", "new-terminal": "terminal", "new-browser": "browser",
-  "new-vnc": "remote", "new-rdp": "remote", "next-window": "next", "previous-window": "previous",
+  "new-vnc": "remote", "new-rdp": "remote", "new-tn3270": "remote", "next-window": "next", "previous-window": "previous",
   "arrange-out": "cascade", "refresh-terminal-size": "resize", "find-in-terminal": "search",
   "copy-last-output": "copy", "repair-terminal-view": "repair", "rename-window": "rename",
   "maximize-toggle": "maximize", "minimize-toggle": "minimize", "dock-top": "top",

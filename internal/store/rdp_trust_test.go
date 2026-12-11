@@ -116,6 +116,11 @@ func TestRDPCertificateTrustMigrationPreservesLegacyPaneSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Current store methods build the fixture; their later column is removed
+	// again before the migration runs.
+	if _, err := db.ExecContext(ctx, `ALTER TABLE panes ADD COLUMN tn3270_settings TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
 	workspace, err := st.LoadDefaultWorkspace(ctx, "")
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +128,9 @@ func TestRDPCertificateTrustMigrationPreservesLegacyPaneSettings(t *testing.T) {
 	fingerprint := strings.Repeat("ab", 32)
 	workspace.Panes = []Pane{{ID: "rdp", Kind: "rdp", RDPTarget: "host.local:3389", RDPTrustedTarget: "host.local:3389", RDPTrustedFingerprint: fingerprint}}
 	if err := st.SaveWorkspace(ctx, workspace); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE panes DROP COLUMN tn3270_settings`); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.migrate(ctx); err != nil {

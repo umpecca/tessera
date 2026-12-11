@@ -51,6 +51,8 @@ export function focusPane(pane) {
       : pane.browser?.address || target;
   } else if (pane.kind === "vnc") {
     target = pane.vnc?.rfb || pane.vnc?.address || target;
+  } else if (pane.kind === "tn3270") {
+    target = pane.tn3270?.session ? pane.tn3270.input : pane.tn3270?.address || target;
   } else if (pane.kind === "rdp") {
     target = pane.rdp?.session ? pane.rdp.canvas : pane.rdp?.address || target;
   } else if (pane.kind === "audio") {

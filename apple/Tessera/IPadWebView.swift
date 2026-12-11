@@ -5,7 +5,7 @@ import TesseraCore
 
 /// Public responder-chain key commands; no private WebKit content-view hacks.
 /// Ordinary Escape, text, IME, modifiers, function keys and Cmd+V still reach
-/// WebKit's input system. Only the app's named commands claim priority.
+/// WebKit's input system. The app claims priority for its shortcuts and Ctrl+Return.
 final class IPadWebView: WKWebView {
     weak var nativeClipboard: NativeClipboard?
     var onCommand: ((String) -> Void)?
@@ -18,12 +18,18 @@ final class IPadWebView: WKWebView {
             command.discoverabilityTitle = shortcut.title
             return command
         }
-        return appCommands + (super.keyCommands ?? [])
+        let controlReturn = UIKeyCommand(input: "\r", modifierFlags: .control, action: #selector(sendControlReturn(_:)))
+        controlReturn.wantsPriorityOverSystemBehavior = true
+        return appCommands + [controlReturn] + (super.keyCommands ?? [])
     }
 
     @objc private func runShortcut(_ command: UIKeyCommand) {
         guard let shortcut = AppShortcut.all.first(where: { $0.input == command.input && $0.shifted == command.modifierFlags.contains(.shift) }) else { return }
         onCommand?(shortcut.command)
+    }
+
+    @objc private func sendControlReturn(_ command: UIKeyCommand) {
+        onCommand?("controlEnter")
     }
 }
 #endif

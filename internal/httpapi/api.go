@@ -52,6 +52,8 @@ type API struct {
 	vncProxy            *vncProxyManager
 	rdpProxyOnce        sync.Once
 	rdpProxy            *rdpProxyManager
+	tn3270ProxyOnce     sync.Once
+	tn3270Proxy         *tn3270ProxyManager
 
 	hostClipboardMu   sync.Mutex
 	hostClipboardLast *hostClipboardWrite
@@ -89,6 +91,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc(browserProxyStatePrefix, a.browserProxyState)
 	mux.HandleFunc("/api/vnc-proxy", a.vncProxyCreate)
 	mux.HandleFunc("/api/vnc-proxy/connect", a.vncProxyConnect)
+	mux.HandleFunc("/api/tn3270-proxy", a.tn3270ProxyCreate)
+	mux.HandleFunc("/api/tn3270-proxy/connect", a.tn3270ProxyConnect)
 	mux.HandleFunc("/api/rdp-proxy", a.rdpProxyCreate)
 	mux.HandleFunc("/api/rdp-proxy/certificate", a.rdpProxyCertificate)
 	mux.HandleFunc("/api/rdp-proxy/trust", a.rdpTrustCertificate)

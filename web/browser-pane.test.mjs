@@ -15,6 +15,9 @@ test("normalizes loopback development-server addresses", () => {
   assert.equal(normalizeBrowserAddress("127.0.0.1:5173/app?q=1"), "http://127.0.0.1:5173/app?q=1");
   assert.equal(normalizeBrowserAddress("http://[::1]:8080/"), "http://[::1]:8080/");
   assert.equal(normalizeBrowserAddress("https://localhost:8443/#secret"), "https://localhost:8443/");
+  assert.equal(normalizeBrowserAddress("0.0.0.0:3000"), "http://127.0.0.1:3000/");
+  assert.equal(normalizeBrowserAddress("http://0.0.0.0:3000/x?q=1"), "http://127.0.0.1:3000/x?q=1");
+  assert.equal(normalizeBrowserAddress("http://user:pw@0.0.0.0:3000/"), "");
 });
 
 test("rejects non-loopback and non-HTTP browser addresses", () => {
@@ -64,6 +67,19 @@ test("a terminal link to the host's loopback opens in a Browser window", () => {
   assert.deepEqual(calls.navigated.map(([, url]) => url), ["http://localhost:5173/app", "http://127.0.0.1:8000/"]);
   assert.equal(calls.created.length, 2);
   assert.deepEqual(calls.tabs, []);
+});
+
+test("a terminal link to 0.0.0.0 opens the host's loopback in a Browser window", () => {
+  const { open, calls } = openTerminalLinkWith([]);
+  open("http://0.0.0.0:3000/app");
+  assert.deepEqual(calls.navigated.map(([, url]) => url), ["http://127.0.0.1:3000/app"]);
+  assert.deepEqual(calls.tabs, []);
+
+  const showing = { kind: "browser", browser: {}, browserUrl: "http://127.0.0.1:3000/app" };
+  const again = openTerminalLinkWith([showing]);
+  again.open("http://0.0.0.0:3000/app");
+  assert.deepEqual(again.calls.raised, [showing]);
+  assert.equal(again.calls.created.length, 0);
 });
 
 test("a terminal link already showing in a Browser window brings that window forward", () => {

@@ -1,6 +1,7 @@
 import { terminalColorModes } from "./terminal-colors.mjs";
 import { normalizeBrowserAddress } from "./browser-pane.mjs";
 import { normalizeVNCScaleMode } from "./vnc-pane.mjs";
+import { normalizeTN3270Model, tn3270PaneKind } from "./tn3270-pane.mjs";
 import { normalizeRDPResolution, normalizeRDPScaleMode } from "./rdp-pane.mjs";
 import { focusPane, paneNeedsRaise } from "./pane-activation.mjs";
 import { terminalAttentionLabel } from "./terminal-attention.mjs";
@@ -21,6 +22,7 @@ import { terminalAttentionLabel } from "./terminal-attention.mjs";
  *   rdpView: () => ReturnType<typeof import("./rdp-view.mjs").createRdpView>,
  *   switcher: () => ReturnType<typeof import("./window-switcher-view.mjs").createSwitcher>,
  *   terminal: () => ReturnType<typeof import("./terminal-view.mjs").createTerminal>,
+ *   tn3270: () => ReturnType<typeof import("./tn3270-view.mjs").createTn3270>,
  *   vnc: () => ReturnType<typeof import("./vnc-view.mjs").createVnc>,
  *   windows: () => ReturnType<typeof import("./window-list-view.mjs").createWindows>,
  *   workspace: () => ReturnType<typeof import("./workspace-lifecycle.mjs").createWorkspace>,
@@ -104,6 +106,11 @@ export function createDesktop(dependencies, platform = globalThis) {
       rdpWiggleAlways: Boolean(options.rdpWiggleAlways),
       rdpResolution: normalizeRDPResolution(options.rdpResolution),
       rdp: null,
+      tn3270Target: options.tn3270Target || "",
+      tn3270Tls: Boolean(options.tn3270Tls),
+      tn3270InsecureTls: Boolean(options.tn3270InsecureTls),
+      tn3270Model: normalizeTN3270Model(options.tn3270Model),
+      tn3270: null,
       isFull: Boolean(options.isFull),
       minimized: Boolean(options.minimized),
       restoreBox: options.restoreBox || null,
@@ -276,7 +283,7 @@ export function createDesktop(dependencies, platform = globalThis) {
     cwdLabel.className = "window-status-label";
     cwdLabel.textContent =  rect.kind === dependencies.browser().browserPaneKind
           ? "url"
-        : rect.kind === dependencies.vnc().vncPaneKind || rect.kind === dependencies.rdp().rdpPaneKind
+        : rect.kind === dependencies.vnc().vncPaneKind || rect.kind === dependencies.rdp().rdpPaneKind || rect.kind === tn3270PaneKind
           ? "target"
         : "cwd";
 
@@ -289,6 +296,8 @@ export function createDesktop(dependencies, platform = globalThis) {
         ? rect.vncTarget
       : rect.kind === dependencies.rdp().rdpPaneKind
         ? rect.rdpTarget
+      : rect.kind === tn3270PaneKind
+        ? rect.tn3270Target
         : rect.cwd;
     cwdInput.placeholder =  rect.kind === dependencies.browser().browserPaneKind
           ? "localhost:8080"
@@ -296,6 +305,8 @@ export function createDesktop(dependencies, platform = globalThis) {
           ? "host:5900"
         : rect.kind === dependencies.rdp().rdpPaneKind
           ? "host:3389"
+        : rect.kind === tn3270PaneKind
+          ? "host:23"
         : "host default";
     cwdInput.readOnly = true;
     cwdInput.spellcheck = false;
@@ -305,9 +316,11 @@ export function createDesktop(dependencies, platform = globalThis) {
           ? "VNC target"
         : rect.kind === dependencies.rdp().rdpPaneKind
           ? "RDP target"
+        : rect.kind === tn3270PaneKind
+          ? "TN3270 host"
         : "Pane working directory");
     cwdInput.addEventListener("pointerdown", (event) => {
-      if (rect.kind === dependencies.browser().browserPaneKind || rect.kind === dependencies.vnc().vncPaneKind || rect.kind === dependencies.rdp().rdpPaneKind) {
+      if (rect.kind === dependencies.browser().browserPaneKind || rect.kind === dependencies.vnc().vncPaneKind || rect.kind === dependencies.rdp().rdpPaneKind || rect.kind === tn3270PaneKind) {
         return;
       }
       event.preventDefault();
@@ -317,7 +330,7 @@ export function createDesktop(dependencies, platform = globalThis) {
       dependencies.directory().openDirectoryBrowser(rect, rect.cwd);
     });
     cwdInput.addEventListener("keydown", (event) => {
-      if (rect.kind === dependencies.browser().browserPaneKind || rect.kind === dependencies.vnc().vncPaneKind || rect.kind === dependencies.rdp().rdpPaneKind) {
+      if (rect.kind === dependencies.browser().browserPaneKind || rect.kind === dependencies.vnc().vncPaneKind || rect.kind === dependencies.rdp().rdpPaneKind || rect.kind === tn3270PaneKind) {
         return;
       }
       if (event.key === "Enter" || event.key === " ") {
@@ -342,6 +355,8 @@ export function createDesktop(dependencies, platform = globalThis) {
           ? "VNC remote desktop"
         : rect.kind === dependencies.rdp().rdpPaneKind
           ? "RDP remote desktop"
+        : rect.kind === tn3270PaneKind
+          ? "3270 terminal"
         : rect.kind === "pending"
           ? "New window"
           : "Terminal");
@@ -398,6 +413,8 @@ export function createDesktop(dependencies, platform = globalThis) {
       rect.vncStatusInput = cwdInput;
     } else if (rect.kind === dependencies.rdp().rdpPaneKind) {
       rect.rdpStatusInput = cwdInput;
+    } else if (rect.kind === tn3270PaneKind) {
+      rect.tn3270StatusInput = cwdInput;
     } else if (rect.kind !== dependencies.browser().browserPaneKind) {
       rect.cwdInput = cwdInput;
     }
@@ -422,6 +439,8 @@ export function createDesktop(dependencies, platform = globalThis) {
       dependencies.vnc().mountVNCPane(rect);
     } else if (rect.kind === dependencies.rdp().rdpPaneKind) {
       dependencies.rdpView().mountRDPPane(rect);
+    } else if (rect.kind === tn3270PaneKind) {
+      dependencies.tn3270().mountTN3270Pane(rect);
     } else {
       body.classList.add("is-pending");
     }
@@ -505,7 +524,9 @@ export function createDesktop(dependencies, platform = globalThis) {
 
   function adjustActivePaneFontSize(delta) {
     const rect = feature.getActivePane();
-    if (rect) {
+    if (rect?.kind === tn3270PaneKind) {
+      dependencies.tn3270().zoomTN3270Pane(rect, delta > 0 ? "zoom-in" : "zoom-out");
+    } else if (rect) {
       feature.setPaneFontSize(rect, rect.fontSize + delta);
       feature.showPaneFontSizeIndicator(rect);
     }
@@ -513,7 +534,9 @@ export function createDesktop(dependencies, platform = globalThis) {
 
   function resetActivePaneFontSize() {
     const rect = feature.getActivePane();
-    if (rect) {
+    if (rect?.kind === tn3270PaneKind) {
+      dependencies.tn3270().zoomTN3270Pane(rect, "zoom-fit");
+    } else if (rect) {
       feature.setPaneFontSize(rect, dependencies.preferences().defaultPaneFontSize);
       feature.showPaneFontSizeIndicator(rect);
     }
@@ -799,6 +822,8 @@ export function createDesktop(dependencies, platform = globalThis) {
           ? "VNC"
         : kind === dependencies.rdp().rdpPaneKind
           ? "RDP"
+        : kind === tn3270PaneKind
+          ? "3270"
         : "Window";
     if (dependencies.preferences().themeID === "operator") return base;
     let highest = 0;
@@ -883,6 +908,17 @@ export function createDesktop(dependencies, platform = globalThis) {
     dependencies.geometry().setRectangle(rect, rect);
     feature.setActivePane(rect, { raise: true, focus: true });
     feature.prefillPaneAddress(rect.vnc?.address, "localhost:5900");
+    dependencies.workspace().scheduleWorkspaceSave();
+    return rect;
+  }
+
+  function createTN3270Pane(point = null) {
+    const box = feature.paneBox(point, 720, 480);
+    const rect = feature.createRectangle(box.x, box.y, box.width, box.height, { kind: tn3270PaneKind });
+    dependencies.interactions().clampIntoBoard(rect);
+    dependencies.geometry().setRectangle(rect, rect);
+    feature.setActivePane(rect, { raise: true, focus: true });
+    feature.prefillPaneAddress(rect.tn3270?.address, "localhost:3270");
     dependencies.workspace().scheduleWorkspaceSave();
     return rect;
   }
@@ -978,6 +1014,7 @@ export function createDesktop(dependencies, platform = globalThis) {
     dependencies.terminal().disposeTerminal(rect, { closeServer: options.closeServerTerminal });
     dependencies.browser().disposeBrowserPane(rect);
     dependencies.vnc().disposeVNCPane(rect);
+    dependencies.tn3270().disposeTN3270Pane(rect);
     // Closing the window ends the session the host keeps for it; the other
     // places that dispose of the pane only detach, so the session lives on.
     if (rect.rdp && dependencies.rdp().rdpController.available) void dependencies.rdp().endKeptRDP(rect);
@@ -1045,6 +1082,7 @@ export function createDesktop(dependencies, platform = globalThis) {
     prefillPaneAddress,
     createBrowserPane,
     createVNCPane,
+    createTN3270Pane,
     createRDPPane,
     paneBox,
     centeredPaneBox,

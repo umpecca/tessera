@@ -89,15 +89,110 @@ test("every soft-wrapped segment opens the complete URL without spaces", () => {
   assert.equal(linksFor(provider, 4)[0].text, "https://next.example/");
 });
 
-test("does not join URLs across an explicit newline", () => {
+test("does not join URLs across an explicit newline before the row's edge", () => {
   const terminal = terminalWithLines([
-    { text: "https://example.com/oauth/" },
-    { text: "authorize?client_id=abc" },
+    { text: "https://example.com/oauth/", width: 40 },
+    { text: "authorize?client_id=abc", width: 40 },
   ]);
   const provider = new WrappedHTTPLinkProvider(terminal, () => {});
 
   assert.equal(linksFor(provider, 0)[0].text, "https://example.com/oauth/");
   assert.equal(linksFor(provider, 1).length, 0);
+});
+
+// Rows as [character, width] cells; a wide character is followed by its
+// spacer cell, which the core reports as width 0.
+function terminalWithCells(rows) {
+  const lines = rows.map((row) => {
+    const cells = [];
+    for (const character of row) {
+      const wide = /\p{Extended_Pictographic}/u.test(character);
+      cells.push({ codepoint: character.codePointAt(0), width: wide ? 2 : 1 });
+      if (wide) cells.push({ codepoint: 0, width: 0 });
+    }
+    return {
+      isWrapped: false,
+      length: cells.length,
+      getCell: (x) => ({ getCodepoint: () => cells[x]?.codepoint ?? 0, getWidth: () => cells[x]?.width ?? 1 }),
+    };
+  });
+  return { buffer: { active: { length: lines.length, getLine: (y) => lines[y] } } };
+}
+
+// The addresses a row's links open, once each.
+function openedFrom(provider, row) {
+  return [...new Set(linksFor(provider, row).map((link) => link.text))];
+}
+
+test("a URL after emoji and icons outside the BMP covers exactly its own cells", () => {
+  // The rocket is wide (two cells); the Nerd Font icon is one cell.
+  const terminal = terminalWithCells(["\u{1F680} \u{F0219} https://example.com/x  "]);
+  const [link, ...rest] = linksFor(new WrappedHTTPLinkProvider(terminal, () => {}), 0);
+
+  assert.equal(rest.length, 0);
+  assert.equal(link.text, "https://example.com/x");
+  assert.deepEqual(link.range, { start: { x: 5, y: 0 }, end: { x: 25, y: 0 } });
+});
+
+test("a box border touching a URL is not part of it", () => {
+  const terminal = terminalWithLines([{ text: "\u2502https://example.com/a\u2502 x", width: 40 }]);
+  const [link] = linksFor(new WrappedHTTPLinkProvider(terminal, () => {}), 0);
+
+  assert.equal(link.text, "https://example.com/a");
+  assert.deepEqual(link.range, { start: { x: 1, y: 0 }, end: { x: 21, y: 0 } });
+});
+
+test("a URL the program broke at the row's edge opens whole from either row", () => {
+  const opened = [];
+  const terminal = terminalWithLines([
+    { text: "Open https://example.com/oauth/" },
+    { text: "  authorize?client_id=abc", width: 40 },
+    { text: "Done.", width: 40 },
+  ]);
+  const provider = new WrappedHTTPLinkProvider(terminal, (url) => opened.push(url));
+
+  for (const row of [0, 1]) {
+    const links = linksFor(provider, row);
+    assert.deepEqual(links.map((link) => link.range), [
+      { start: { x: 5, y: 0 }, end: { x: 30, y: 0 } },
+      { start: { x: 2, y: 1 }, end: { x: 24, y: 1 } },
+    ]);
+    links[row].activate({ ctrlKey: true, metaKey: false });
+  }
+  assert.deepEqual(opened, Array(2).fill("https://example.com/oauth/authorize?client_id=abc"));
+  assert.equal(linksFor(provider, 2).length, 0);
+});
+
+test("a hard-wrapped URL continues inside its box, not into the next pane", () => {
+  const bar = "\u2502";
+  const terminal = terminalWithLines([
+    { text: `${bar} https://example.com/very${bar}left pane text` },
+    { text: `${bar} /long/path             ${bar}/other/pane    ` },
+    { text: `notes here     ${bar} https://example.org/a/` },
+    { text: `more notes     ${bar} b/c                  ` },
+  ]);
+  const provider = new WrappedHTTPLinkProvider(terminal, () => {});
+
+  assert.deepEqual(openedFrom(provider, 1), ["https://example.com/very/long/path"]);
+  assert.deepEqual(openedFrom(provider, 3), ["https://example.org/a/b/c"]);
+});
+
+test("a hard-wrap guess leaves a sentence or a new address on the next row alone", () => {
+  const terminal = terminalWithLines([
+    { text: "https://example.com/docs" },
+    { text: "Then run the installer", width: 24 },
+    { text: "https://example.com/a/" },
+    { text: "https://example.com/b", width: 22 },
+    { text: "https://github.com/example/proj" },
+    { text: "ect", width: 31 },
+  ]);
+  const provider = new WrappedHTTPLinkProvider(terminal, () => {});
+
+  assert.deepEqual(openedFrom(provider, 0), ["https://example.com/docs"]);
+  assert.deepEqual(openedFrom(provider, 1), []);
+  assert.deepEqual(openedFrom(provider, 3), ["https://example.com/b"]);
+  // A lone word on the next row is taken as the rest of the address.
+  assert.deepEqual(openedFrom(provider, 5), ["https://github.com/example/project"]);
 });
 
 test("drops sentence punctuation but keeps balanced URL parentheses", () => {
@@ -201,8 +296,8 @@ test("a replacement takes the built-in provider's place in the order", () => {
   assert.equal(replaced.length, 1);
 });
 
-test("ghostty-web's detected http(s) links open through openURL, other schemes as before", () => {
-  const opened = [], original = [];
+test("ghostty-web's detected http(s) links are left to Tessera's provider, other schemes kept", () => {
+  const original = [];
   const builtIn = {
     provideLinks: (y, callback) => callback([
       { text: "http://localhost:5173/", range: { start: { x: 0, y }, end: { x: 21, y } }, activate: () => original.push("http") },
@@ -210,16 +305,17 @@ test("ghostty-web's detected http(s) links open through openURL, other schemes a
     ]),
     dispose: () => original.push("dispose"),
   };
-  const provider = new RoutedLinkProvider(builtIn, url => opened.push(url));
-  const [http, mailto] = linksFor(provider, 2);
+  const provider = new RoutedLinkProvider(builtIn);
+  const links = linksFor(provider, 2);
 
-  assert.deepEqual(http.range, { start: { x: 0, y: 2 }, end: { x: 21, y: 2 } });
-  http.activate({ ctrlKey: false, metaKey: false });
-  assert.deepEqual(opened, []);
-  http.activate({ ctrlKey: false, metaKey: true });
-  assert.deepEqual(opened, ["http://localhost:5173/"]);
-  mailto.activate({ ctrlKey: false, metaKey: true });
+  assert.deepEqual(links.map((link) => link.text), ["mailto:me@example.com"]);
+  links[0].activate({ ctrlKey: false, metaKey: true });
   assert.deepEqual(original, ["mailto"]);
+
+  const onlyHTTP = new RoutedLinkProvider({ provideLinks: (y, callback) => callback([{ text: "HTTPS://example.com/" }]) });
+  let reported = "unset";
+  onlyHTTP.provideLinks(0, (result) => { reported = result; });
+  assert.equal(reported, undefined);
 
   provider.dispose();
   assert.deepEqual(original, ["mailto", "dispose"]);

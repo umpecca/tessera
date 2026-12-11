@@ -7,6 +7,7 @@ import { createBackground } from "./workspace-background.mjs";
 import { createWorkspace } from "./workspace-lifecycle.mjs";
 import { createBrowser } from "./browser-view.mjs";
 import { createVnc } from "./vnc-view.mjs";
+import { createTn3270 } from "./tn3270-view.mjs";
 import { createRdp } from "./rdp-session.mjs";
 import { createRdpView } from "./rdp-view.mjs";
 import { createRdpDialogs } from "./rdp-dialogs.mjs";
@@ -31,7 +32,7 @@ import { createEvents } from "./application-events.mjs";
 // Test-only adapter for legacy scenario fixtures. It imports actual feature
 // factories; it never reads, slices, evaluates or recompiles application source.
 // Mocked actions and state remain on their owning feature, just as in the app.
-const factories = { desktop: createDesktop, geometry: createGeometry, interactions: createInteractions, navigation: createNavigation, preferences: createPreferences, background: createBackground, workspace: createWorkspace, browser: createBrowser, vnc: createVnc, rdp: createRdp, rdpView: createRdpView, rdpDialogs: createRdpDialogs, terminal: createTerminal, terminalInput: createTerminalInput, phone: createPhone, menus: createMenus, deskbar: createDeskbar, sessionsDialog: createSessionsDialog, settings: createSettings, https: createHttps, help: createHelp, palette: createPalette, windows: createWindows, sessionList: createSessionList, switcher: createSwitcher, connectivity: createConnectivity, clipboard: createClipboard, directory: createDirectory, events: createEvents };
+const factories = { desktop: createDesktop, geometry: createGeometry, interactions: createInteractions, navigation: createNavigation, preferences: createPreferences, background: createBackground, workspace: createWorkspace, browser: createBrowser, vnc: createVnc, tn3270: createTn3270, rdp: createRdp, rdpView: createRdpView, rdpDialogs: createRdpDialogs, terminal: createTerminal, terminalInput: createTerminalInput, phone: createPhone, menus: createMenus, deskbar: createDeskbar, sessionsDialog: createSessionsDialog, settings: createSettings, https: createHttps, help: createHelp, palette: createPalette, windows: createWindows, sessionList: createSessionList, switcher: createSwitcher, connectivity: createConnectivity, clipboard: createClipboard, directory: createDirectory, events: createEvents };
 const owners = {
   "board": "desktop",
   "tabHeight": "desktop",
@@ -326,6 +327,11 @@ const owners = {
   "copyVNCClipboard": "vnc",
   "disconnectVNCPane": "vnc",
   "disposeVNCPane": "vnc",
+  "tn3270Controller": "tn3270",
+  "tn3270PaneKind": "tn3270",
+  "mountTN3270Pane": "tn3270",
+  "disposeTN3270Pane": "tn3270",
+  "zoomTN3270Pane": "tn3270",
   "loadRDPModule": "rdp",
   "mountRDPPane": "rdpView",
   "setRDPMessage": "rdpView",
@@ -670,6 +676,7 @@ const owners = {
   "prefillPaneAddress": "desktop",
   "createBrowserPane": "desktop",
   "createVNCPane": "desktop",
+  "createTN3270Pane": "desktop",
   "createRDPPane": "desktop",
   "paneBox": "desktop",
   "centeredPaneBox": "desktop",

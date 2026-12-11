@@ -20,6 +20,7 @@ import { activePaneOnLoad } from "./pane-activation.mjs";
  *   preferences: () => ReturnType<typeof import("./preferences.mjs").createPreferences>,
  *   rdpView: () => ReturnType<typeof import("./rdp-view.mjs").createRdpView>,
  *   terminal: () => ReturnType<typeof import("./terminal-view.mjs").createTerminal>,
+ *   tn3270: () => ReturnType<typeof import("./tn3270-view.mjs").createTn3270>,
  *   vnc: () => ReturnType<typeof import("./vnc-view.mjs").createVnc>,
  * }} dependencies
  * @param {typeof globalThis} [platform] Browser capabilities; injectable for tests.
@@ -85,6 +86,10 @@ export function createWorkspace(dependencies, platform = globalThis) {
           rdpWiggle: Boolean(pane.rdpWiggle),
           rdpWiggleAlways: Boolean(pane.rdpWiggleAlways),
           rdpResolution: pane.rdpResolution || "",
+          tn3270Target: pane.tn3270Target || "",
+          tn3270Tls: Boolean(pane.tn3270Tls),
+          tn3270InsecureTls: Boolean(pane.tn3270InsecureTls),
+          tn3270Model: pane.tn3270Model,
           zIndex: pane.zIndex || 0,
           minimized: Boolean(pane.minimized),
           isFull: Boolean(pane.isFull),
@@ -118,6 +123,7 @@ export function createWorkspace(dependencies, platform = globalThis) {
       dependencies.terminal().disposeTerminal(rect);
       dependencies.browser().disposeBrowserPane(rect);
       dependencies.vnc().disposeVNCPane(rect);
+      dependencies.tn3270().disposeTN3270Pane(rect);
       dependencies.rdpView().disposeRDPPane(rect);
       rect.element.remove();
     }

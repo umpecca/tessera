@@ -39,6 +39,11 @@ export function normalizeBrowserAddress(value) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return "";
   }
+  // A server listening on all interfaces prints 0.0.0.0, which is not an
+  // address to connect to; its loopback side is.
+  if (parsed.hostname === "0.0.0.0") {
+    parsed.hostname = "127.0.0.1";
+  }
   if (parsed.username || parsed.password || !isLoopbackBrowserHost(parsed.hostname)) {
     return "";
   }

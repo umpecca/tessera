@@ -7,6 +7,7 @@ import { createBackground } from "./workspace-background.mjs";
 import { createWorkspace } from "./workspace-lifecycle.mjs";
 import { createBrowser } from "./browser-view.mjs";
 import { createVnc } from "./vnc-view.mjs";
+import { createTn3270 } from "./tn3270-view.mjs";
 import { createRdp } from "./rdp-session.mjs";
 import { createRdpView } from "./rdp-view.mjs";
 import { createRdpDialogs } from "./rdp-dialogs.mjs";
@@ -42,6 +43,7 @@ const desktop = createDesktop({
   rdpView: () => rdpView,
   switcher: () => switcher,
   terminal: () => terminal,
+  tn3270: () => tn3270,
   vnc: () => vnc,
   windows: () => windows,
   workspace: () => workspace,
@@ -120,6 +122,7 @@ const workspace = createWorkspace({
   preferences: () => preferences,
   rdpView: () => rdpView,
   terminal: () => terminal,
+  tn3270: () => tn3270,
   vnc: () => vnc,
 });
 const browser = createBrowser({
@@ -136,6 +139,13 @@ const vnc = createVnc({
   desktop: () => desktop,
   navigation: () => navigation,
   rdpDialogs: () => rdpDialogs,
+  workspace: () => workspace,
+});
+const tn3270 = createTn3270({
+  browser: () => browser,
+  clipboard: () => clipboard,
+  desktop: () => desktop,
+  navigation: () => navigation,
   workspace: () => workspace,
 });
 const rdp = createRdp({
@@ -344,6 +354,7 @@ const events = createEvents({
   settings: () => settings,
   switcher: () => switcher,
   terminal: () => terminal,
+  tn3270: () => tn3270,
   vnc: () => vnc,
   windows: () => windows,
   workspace: () => workspace,
@@ -388,6 +399,7 @@ connectivity.initializeServerHealthPollInterval();
 workspace.initializeWorkspacePersistence();
 preferences.initializeSettingsPersistence();
 vnc.initializeVncController();
+tn3270.initializeTn3270Controller();
 browser.initializeBrowserController();
 terminal.initializeTerminalConnections();
 rdp.initializeRdpController();

@@ -182,6 +182,10 @@ func TestDefaultWorkspaceRoundTrip(t *testing.T) {
 		RDPWiggle:             true,
 		RDPWiggleAlways:       true,
 		RDPResolution:         "1920x1080",
+		TN3270Target:          "mvs.example:992",
+		TN3270TLS:             true,
+		TN3270InsecureTLS:     true,
+		TN3270Model:           "5",
 		Minimized:             true,
 		X:                     11,
 		Y:                     22,
@@ -241,7 +245,8 @@ func TestDefaultWorkspaceRoundTrip(t *testing.T) {
 	if loaded.Panes[0].VNCTarget != "desktop.example:5901" || !loaded.Panes[0].VNCViewOnly || loaded.Panes[0].VNCScaleMode != "one-to-one" {
 		t.Fatalf("first pane VNC settings were not persisted: %+v", loaded.Panes[0])
 	}
-	if first := loaded.Panes[0]; first.RDPTarget != "windows.example:3390" || first.RDPUsername != "jax" || first.RDPDomain != "LAB" || first.RDPScaleMode != "resize-2x" || first.RDPTrustedTarget != "windows.example:3390" || first.RDPTrustedFingerprint != "ab12" || !first.RDPFullSize || !first.RDPWiggle || !first.RDPWiggleAlways || first.RDPResolution != "1920x1080" {
+	if first := loaded.Panes[0]; first.RDPTarget != "windows.example:3390" || first.RDPUsername != "jax" || first.RDPDomain != "LAB" || first.RDPScaleMode != "resize-2x" || first.RDPTrustedTarget != "windows.example:3390" || first.RDPTrustedFingerprint != "ab12" || !first.RDPFullSize || !first.RDPWiggle || !first.RDPWiggleAlways || first.RDPResolution != "1920x1080" ||
+		first.TN3270Target != "mvs.example:992" || !first.TN3270TLS || !first.TN3270InsecureTLS || first.TN3270Model != "5" {
 		t.Fatalf("first pane RDP settings were not persisted: %+v", first)
 	}
 	if second := loaded.Panes[1]; second.RDPScaleMode != "fit" || second.RDPTarget != "" {

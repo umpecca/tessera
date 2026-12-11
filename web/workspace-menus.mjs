@@ -1,5 +1,6 @@
 import { terminalColorModes } from "./terminal-colors.mjs";
 import { terminalAttentionLabel } from "./terminal-attention.mjs";
+import { tn3270PaneKind } from "./tn3270-pane.mjs";
 
 // Workspace, pane-type, dock and terminal menus and their actions.
 // State is owned here. Dependencies are lazy feature providers, so construction
@@ -159,6 +160,17 @@ export function createMenus(dependencies, platform = globalThis) {
     });
     feature.workspaceMenu.appendChild(vncButton);
 
+    const tn3270Button = platform.document.createElement("button");
+    tn3270Button.type = "button";
+    tn3270Button.textContent = "New 3270";
+    tn3270Button.className = "is-command";
+    tn3270Button.addEventListener("click", () => {
+      const point = feature.workspaceMenuPoint || { x: 80, y: dependencies.desktop().tabHeight + 56 };
+      feature.hideWorkspaceMenu();
+      dependencies.desktop().createTN3270Pane(point);
+    });
+    feature.workspaceMenu.appendChild(tn3270Button);
+
     const rdpButton = platform.document.createElement("button");
     rdpButton.type = "button";
     rdpButton.textContent = "New RDP";
@@ -295,6 +307,7 @@ export function createMenus(dependencies, platform = globalThis) {
       [dependencies.browser().browserPaneKind, "Browser"],
       [dependencies.vnc().vncPaneKind, "VNC"],
       [dependencies.rdp().rdpPaneKind, "RDP"],
+      [tn3270PaneKind, "3270"],
     ];
     for (const [kind, label] of actions) {
       const button = platform.document.createElement("button");
@@ -313,7 +326,7 @@ export function createMenus(dependencies, platform = globalThis) {
     if (!rect || rect.kind !== "pending" || !dependencies.desktop().rectangles.includes(rect)) {
       return;
     }
-    const paneKind = kind === "terminal" || kind === dependencies.browser().browserPaneKind || kind === dependencies.vnc().vncPaneKind || kind === dependencies.rdp().rdpPaneKind
+    const paneKind = kind === "terminal" || kind === dependencies.browser().browserPaneKind || kind === dependencies.vnc().vncPaneKind || kind === dependencies.rdp().rdpPaneKind || kind === tn3270PaneKind
       ? kind
       : "terminal";
     const box = dependencies.geometry().rectangleBox(rect);
@@ -342,6 +355,8 @@ export function createMenus(dependencies, platform = globalThis) {
           ? " [vnc]"
         : rect.kind === dependencies.rdp().rdpPaneKind
           ? " [rdp]"
+        : rect.kind === tn3270PaneKind
+          ? " [3270]"
         : "";
     return `${name}${kindSuffix}${rect.filePendingCount ? ` [${rect.filePendingCount} file transfer${rect.filePendingCount === 1 ? "" : "s"}]` : ""}${terminalAttentionLabel(rect.terminalAttention)}`;
   }

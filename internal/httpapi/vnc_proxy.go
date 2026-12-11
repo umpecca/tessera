@@ -174,6 +174,13 @@ func (a *API) vncProxyConnect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "could not connect to VNC target")
 		return
 	}
+	relayBinaryWebSocket(w, r, tcpConnection, "VNC", vncClientMaxBytes)
+}
+
+// relayBinaryWebSocket upgrades r to a "binary" WebSocket and relays it to
+// tcpConnection in both directions until either side closes. It owns and
+// closes tcpConnection. label names the protocol in close reasons.
+func relayBinaryWebSocket(w http.ResponseWriter, r *http.Request, tcpConnection net.Conn, label string, clientMaxBytes int64) {
 	defer tcpConnection.Close()
 
 	upgrader := websocket.Upgrader{
@@ -186,7 +193,7 @@ func (a *API) vncProxyConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	defer websocketConnection.Close()
 	defer closeOnSignInEnd(r.Context(), websocketConnection)()
-	websocketConnection.SetReadLimit(vncClientMaxBytes)
+	websocketConnection.SetReadLimit(clientMaxBytes)
 
 	clientDone := make(chan error, 1)
 	go func() {
@@ -198,7 +205,7 @@ func (a *API) vncProxyConnect(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if messageType != websocket.BinaryMessage {
-				clientDone <- errors.New("VNC proxy accepts only binary messages")
+				clientDone <- fmt.Errorf("%s proxy accepts only binary messages", label)
 				_ = tcpConnection.Close()
 				return
 			}
@@ -219,11 +226,11 @@ func (a *API) vncProxyConnect(w http.ResponseWriter, r *http.Request) {
 	select {
 	case clientErr := <-clientDone:
 		if clientErr != nil && !websocket.IsCloseError(clientErr, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
-			_ = websocketConnection.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseUnsupportedData, vncCloseReason(clientErr)), time.Now().Add(time.Second))
+			_ = websocketConnection.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseUnsupportedData, proxyCloseReason(label, clientErr)), time.Now().Add(time.Second))
 		}
 	default:
 		if !errors.Is(readErr, io.EOF) {
-			_ = websocketConnection.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, vncCloseReason(readErr)), time.Now().Add(time.Second))
+			_ = websocketConnection.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, proxyCloseReason(label, readErr)), time.Now().Add(time.Second))
 		}
 	}
 }
@@ -239,8 +246,8 @@ func requestedWebSocketProtocol(r *http.Request, wanted string) bool {
 	return false
 }
 
-func vncCloseReason(err error) string {
-	reason := fmt.Sprintf("VNC proxy closed: %v", err)
+func proxyCloseReason(label string, err error) string {
+	reason := fmt.Sprintf("%s proxy closed: %v", label, err)
 	if len(reason) > 123 {
 		reason = reason[:123]
 	}

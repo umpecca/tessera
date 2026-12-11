@@ -75,15 +75,22 @@ type Pane struct {
 	// RDPResolution is the desktop size asked for, as "1920x1080", or empty
 	// for the pane's own size.
 	RDPResolution string `json:"rdpResolution"`
-	IsFull        bool   `json:"isFull"`
-	RestoreBox    string `json:"restoreBox"`
-	Minimized     bool   `json:"minimized"`
-	X             int    `json:"x"`
-	Y             int    `json:"y"`
-	Width         int    `json:"width"`
-	Height        int    `json:"height"`
-	ZIndex        int    `json:"zIndex"`
-	Position      int    `json:"position"`
+	// TN3270Target is a TN3270 pane's host:port. TN3270TLS has the server
+	// connect with TLS; TN3270InsecureTLS skips certificate verification.
+	// TN3270Model is the 3278 model, "2" to "5".
+	TN3270Target      string `json:"tn3270Target"`
+	TN3270TLS         bool   `json:"tn3270Tls"`
+	TN3270InsecureTLS bool   `json:"tn3270InsecureTls"`
+	TN3270Model       string `json:"tn3270Model"`
+	IsFull            bool   `json:"isFull"`
+	RestoreBox        string `json:"restoreBox"`
+	Minimized         bool   `json:"minimized"`
+	X                 int    `json:"x"`
+	Y                 int    `json:"y"`
+	Width             int    `json:"width"`
+	Height            int    `json:"height"`
+	ZIndex            int    `json:"zIndex"`
+	Position          int    `json:"position"`
 	// BufferTextUnchanged and EditorTabsUnchanged let a save skip resending a
 	// pane's documents: the stored copy is kept and BufferText/EditorTabs above
 	// are ignored. They are request-only, so a loaded workspace never sets them.
@@ -147,11 +154,38 @@ func applyPaneRDPSettings(pane *Pane, raw string) {
 	pane.RDPResolution = settings.Resolution
 }
 
+type paneTN3270Settings struct {
+	Target      string `json:"target,omitempty"`
+	TLS         bool   `json:"tls,omitempty"`
+	InsecureTLS bool   `json:"insecureTls,omitempty"`
+	Model       string `json:"model,omitempty"`
+}
+
+func paneTN3270SettingsJSON(pane Pane) string {
+	settings, _ := json.Marshal(paneTN3270Settings{Target: pane.TN3270Target, TLS: pane.TN3270TLS, InsecureTLS: pane.TN3270InsecureTLS, Model: pane.TN3270Model})
+	return string(settings)
+}
+
+func applyPaneTN3270Settings(pane *Pane, raw string) {
+	var settings paneTN3270Settings
+	_ = json.Unmarshal([]byte(raw), &settings)
+	pane.TN3270Target = settings.Target
+	pane.TN3270TLS = settings.TLS
+	pane.TN3270InsecureTLS = settings.InsecureTLS
+	pane.TN3270Model = settings.Model
+}
+
 // normalizePaneDisplayModes keeps the VNC and RDP scale modes to the values
 // the panes understand.
 func normalizePaneDisplayModes(pane *Pane) {
 	if pane.VNCScaleMode != "one-to-one" {
 		pane.VNCScaleMode = "fit"
+	}
+	// An empty TN3270 model means the default, model 2.
+	switch pane.TN3270Model {
+	case "2", "3", "4", "5":
+	default:
+		pane.TN3270Model = ""
 	}
 	switch pane.RDPScaleMode {
 	case "one-to-one", "resize", "resize-2x":
@@ -219,7 +253,7 @@ WHERE id = ?`, id).Scan(&ws.ID, &ws.Revision, &ws.OwnerID, &ws.Name, &ws.ActiveP
 	ws.ThemeID = normalizeThemeID(ws.ThemeID)
 
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, kind, title, buffer_text, editor_mode, font_size, terminal_color_mode, cwd, last_export_path, editor_tabs, browser_url, vnc_settings, rdp_settings, is_full, restore_box, minimized, x, y, width, height, z_index, position
+SELECT id, kind, title, buffer_text, editor_mode, font_size, terminal_color_mode, cwd, last_export_path, editor_tabs, browser_url, vnc_settings, rdp_settings, tn3270_settings, is_full, restore_box, minimized, x, y, width, height, z_index, position
 FROM panes
 WHERE workspace_id = ?
 ORDER BY position ASC, created_at ASC`, id)
@@ -230,12 +264,13 @@ ORDER BY position ASC, created_at ASC`, id)
 
 	for rows.Next() {
 		var pane Pane
-		var vncSettings, rdpSettings string
-		if err := rows.Scan(&pane.ID, &pane.Kind, &pane.Title, &pane.BufferText, &pane.EditorMode, &pane.FontSize, &pane.TerminalColorMode, &pane.Cwd, &pane.LastExportPath, &pane.EditorTabs, &pane.BrowserURL, &vncSettings, &rdpSettings, &pane.IsFull, &pane.RestoreBox, &pane.Minimized, &pane.X, &pane.Y, &pane.Width, &pane.Height, &pane.ZIndex, &pane.Position); err != nil {
+		var vncSettings, rdpSettings, tn3270Settings string
+		if err := rows.Scan(&pane.ID, &pane.Kind, &pane.Title, &pane.BufferText, &pane.EditorMode, &pane.FontSize, &pane.TerminalColorMode, &pane.Cwd, &pane.LastExportPath, &pane.EditorTabs, &pane.BrowserURL, &vncSettings, &rdpSettings, &tn3270Settings, &pane.IsFull, &pane.RestoreBox, &pane.Minimized, &pane.X, &pane.Y, &pane.Width, &pane.Height, &pane.ZIndex, &pane.Position); err != nil {
 			return nil, fmt.Errorf("scan pane: %w", err)
 		}
 		applyPaneVNCSettings(&pane, vncSettings)
 		applyPaneRDPSettings(&pane, rdpSettings)
+		applyPaneTN3270Settings(&pane, tn3270Settings)
 		if pane.Kind == "" {
 			pane.Kind = "terminal"
 		}
@@ -272,17 +307,18 @@ func (s *Store) LoadPane(ctx context.Context, workspaceID, paneID string) (*Pane
 		return nil, errors.New("pane id is required")
 	}
 	var pane Pane
-	var vncSettings, rdpSettings string
+	var vncSettings, rdpSettings, tn3270Settings string
 	err := s.db.QueryRowContext(ctx, `
-SELECT id, kind, title, buffer_text, editor_mode, font_size, terminal_color_mode, cwd, last_export_path, editor_tabs, browser_url, vnc_settings, rdp_settings, is_full, restore_box, minimized, x, y, width, height, z_index, position
+SELECT id, kind, title, buffer_text, editor_mode, font_size, terminal_color_mode, cwd, last_export_path, editor_tabs, browser_url, vnc_settings, rdp_settings, tn3270_settings, is_full, restore_box, minimized, x, y, width, height, z_index, position
 FROM panes
 WHERE workspace_id = ? AND id = ?`, workspaceID, paneID).Scan(
-		&pane.ID, &pane.Kind, &pane.Title, &pane.BufferText, &pane.EditorMode, &pane.FontSize, &pane.TerminalColorMode, &pane.Cwd, &pane.LastExportPath, &pane.EditorTabs, &pane.BrowserURL, &vncSettings, &rdpSettings, &pane.IsFull, &pane.RestoreBox, &pane.Minimized, &pane.X, &pane.Y, &pane.Width, &pane.Height, &pane.ZIndex, &pane.Position)
+		&pane.ID, &pane.Kind, &pane.Title, &pane.BufferText, &pane.EditorMode, &pane.FontSize, &pane.TerminalColorMode, &pane.Cwd, &pane.LastExportPath, &pane.EditorTabs, &pane.BrowserURL, &vncSettings, &rdpSettings, &tn3270Settings, &pane.IsFull, &pane.RestoreBox, &pane.Minimized, &pane.X, &pane.Y, &pane.Width, &pane.Height, &pane.ZIndex, &pane.Position)
 	if err != nil {
 		return nil, err
 	}
 	applyPaneVNCSettings(&pane, vncSettings)
 	applyPaneRDPSettings(&pane, rdpSettings)
+	applyPaneTN3270Settings(&pane, tn3270Settings)
 	if pane.Kind == "" {
 		pane.Kind = "terminal"
 	}
@@ -438,8 +474,8 @@ WHERE id = ? AND (revision = ? OR (revision = ? AND ? <> ''))`,
 		seen[pane.ID] = true
 
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO panes (id, workspace_id, kind, title, buffer_text, editor_mode, font_size, terminal_color_mode, cwd, last_export_path, editor_tabs, browser_url, vnc_settings, rdp_settings, is_full, restore_box, minimized, x, y, width, height, z_index, position, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO panes (id, workspace_id, kind, title, buffer_text, editor_mode, font_size, terminal_color_mode, cwd, last_export_path, editor_tabs, browser_url, vnc_settings, rdp_settings, tn3270_settings, is_full, restore_box, minimized, x, y, width, height, z_index, position, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   kind = excluded.kind,
   title = excluded.title,
@@ -453,6 +489,7 @@ ON CONFLICT(id) DO UPDATE SET
   browser_url = excluded.browser_url,
   vnc_settings = excluded.vnc_settings,
   rdp_settings = excluded.rdp_settings,
+  tn3270_settings = excluded.tn3270_settings,
   is_full = excluded.is_full,
   restore_box = excluded.restore_box,
   minimized = excluded.minimized,
@@ -463,7 +500,7 @@ ON CONFLICT(id) DO UPDATE SET
   z_index = excluded.z_index,
   position = excluded.position,
   updated_at = excluded.updated_at`,
-			pane.ID, ws.ID, pane.Kind, pane.Title, pane.BufferText, pane.EditorMode, pane.FontSize, pane.TerminalColorMode, pane.Cwd, pane.LastExportPath, pane.EditorTabs, pane.BrowserURL, paneVNCSettingsJSON(pane), paneRDPSettingsJSON(pane), pane.IsFull, pane.RestoreBox, pane.Minimized, pane.X, pane.Y, pane.Width, pane.Height, pane.ZIndex, pane.Position, now, now,
+			pane.ID, ws.ID, pane.Kind, pane.Title, pane.BufferText, pane.EditorMode, pane.FontSize, pane.TerminalColorMode, pane.Cwd, pane.LastExportPath, pane.EditorTabs, pane.BrowserURL, paneVNCSettingsJSON(pane), paneRDPSettingsJSON(pane), paneTN3270SettingsJSON(pane), pane.IsFull, pane.RestoreBox, pane.Minimized, pane.X, pane.Y, pane.Width, pane.Height, pane.ZIndex, pane.Position, now, now,
 			pane.BufferTextUnchanged, pane.EditorTabsUnchanged); err != nil {
 			return fmt.Errorf("upsert pane %s: %w", pane.ID, err)
 		}

@@ -198,7 +198,7 @@ final class IPadAppModel {
         perform("refreshPreference", payload: ["highRefresh": highRefresh && recovery.active && !ProcessInfo.processInfo.isLowPowerModeEnabled])
     }
 
-    func perform(_ command: String, payload: [String: Any] = [:]) {
+    func perform(_ command: String, payload: [String: Any] = [:], reportFailure: Bool = true) {
         guard privacy.allowsAccess || ["suspend", "holdSize", "refreshPreference"].contains(command) else { return }
         guard let webView, let profile = selected, let url = webView.url,
               ServerAddress.sameOrigin(profile.address, url), ClipboardPolicy.isAppDocument(url) else { return }
@@ -206,7 +206,7 @@ final class IPadAppModel {
             arguments: ["command": command, "payload": payload], in: nil, in: .page) { [weak self] result in
                 guard self?.webView === webView else { return }
                 let interactive = !["suspend", "resume", "holdSize", "refreshPreference"].contains(command)
-                guard interactive else { return }
+                guard interactive, reportFailure else { return }
                 switch result {
                 case .failure(let error): self?.notice = "Action unavailable: \(error.localizedDescription)"
                 case .success(let value):
@@ -223,6 +223,10 @@ final class IPadAppModel {
         case "servers": sheet = .servers
         case "reload": reload()
         case "keyboard": keyboardVisible.toggle()
+        case "controlEnter":
+            guard ready, recovery.active, !privacy.covered, sheet == nil, !importFiles, !importPhotos,
+                  notice == nil, !certificateConsent.presenting else { return }
+            perform(command, reportFailure: false)
         default: perform(command)
         }
     }

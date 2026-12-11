@@ -273,7 +273,10 @@ export function createTerminal(dependencies, platform = globalThis) {
           }
           return true;
         }
-        const controlSequence = terminalControlSequence(event, { appleKeyboard: dependencies.interactions().appleKeyboardLayout });
+        const controlSequence = terminalControlSequence(event, {
+          appleKeyboard: dependencies.interactions().appleKeyboardLayout,
+          nativeIPad: platform.window.tesseraNativeDevice === "ipad",
+        });
         if (controlSequence) {
           typed();
           feature.sendTerminalKeys(rect, controlSequence);

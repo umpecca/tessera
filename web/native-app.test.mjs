@@ -126,6 +126,24 @@ test("terminal keys accept only named keys or modified letters and cannot type t
   f.feature.dispose();
 });
 
+test("native Ctrl+Enter forwards one modified key to the focused terminal", async () => {
+  const f = fixture();
+  const terminalInput = {};
+  const command = () => f.window.tesseraNativeApp.perform("controlEnter");
+  f.rect.terminalContainer = { contains: node => node === terminalInput };
+  assert.deepEqual(await command(), { ok: false }, "another input owns focus");
+  f.document.activeElement = terminalInput;
+  assert.deepEqual(await command(), { ok: true });
+  assert.deepEqual(f.effects, [["key", "pane", { key: "Enter", code: "Enter", ctrlKey: true }]]);
+  f.setDialogs([{ getClientRects: () => [{}] }]);
+  assert.deepEqual(await command(), { ok: false });
+  f.setDialogs([]);
+  f.rect.kind = "browser";
+  assert.deepEqual(await command(), { ok: false });
+  assert.equal(f.effects.length, 1);
+  f.feature.dispose();
+});
+
 test("native imports are bounded, sanitize filenames and open a save review without clipboard reads or execution", async () => {
   const items = [{ name: "../report.txt", type: "text/plain", data: btoa("report") }];
   const entries = nativeImportEntries(items);

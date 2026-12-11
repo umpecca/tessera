@@ -21,6 +21,7 @@ import "embed"
 //go:embed desktop-panes.mjs desktop-geometry.mjs desktop-interactions.mjs
 //go:embed session-navigation.mjs preferences.mjs workspace-background.mjs workspace-lifecycle.mjs
 //go:embed browser-view.mjs vnc-view.mjs rdp-session.mjs rdp-view.mjs rdp-dialogs.mjs
+//go:embed tn3270-view.mjs tn3270-pane.mjs tn3270-controller.mjs tn3270-session.mjs tn3270-screen.mjs tn3270-telnet.mjs tn3270-ebcdic.mjs
 //go:embed terminal-view.mjs terminal-input-bridge.mjs phone-workspace.mjs
 //go:embed workspace-menus.mjs deskbar.mjs sessions-dialog.mjs settings-view.mjs
 //go:embed local-https-dialog.mjs help-dialog.mjs command-palette.mjs

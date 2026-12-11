@@ -318,7 +318,7 @@ class Terminal extends GhosttyTerminal {
       replaceLinkProvider(this.linkDetector, provider => provider instanceof OSC8LinkProvider,
         () => new HyperlinkProvider(this, { onHover: uri => this.linkHover.set(uri), openURL: url => this.openLink(url) }));
       replaceLinkProvider(this.linkDetector, provider => provider instanceof UrlRegexProvider,
-        provider => new RoutedLinkProvider(provider, url => this.openLink(url)));
+        provider => new RoutedLinkProvider(provider));
       const canvas = this.renderer?.canvas;
       if (canvas) {
         const lost = () => {

@@ -10,7 +10,7 @@ const imports = [...app.matchAll(/import \{ (create\w+) \} from "\.\/([^"]+)";/g
 const bindings = [...app.matchAll(/const (\w+) = (create\w+)\(\{([\s\S]*?)\n\}\);/g)];
 
 test("the application entry point contains only feature composition and startup", () => {
-  assert.equal(imports.length, 30);
+  assert.equal(imports.length, 31);
   assert.equal(bindings.length, imports.length);
   assert.ok(app.split("\n").length < 500);
   assert.doesNotMatch(app, /function\s+\w+\(|document\.|fetch\(|addEventListener\(|querySelector\(/);

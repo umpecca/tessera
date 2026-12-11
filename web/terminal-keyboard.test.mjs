@@ -79,6 +79,17 @@ test("leaves ordinary numpad input, dedicated keys, and modified application-key
 
 const apple = { appleKeyboard: true };
 
+test("distinguishes Ctrl+Enter from plain Enter in the native iPad app", () => {
+  const enter = { key: "Enter", code: "Enter" };
+  const ipad = { ...apple, nativeIPad: true };
+  assert.equal(terminalControlSequence({ ...enter, ctrlKey: true }, ipad), "\x1B[13;5u");
+  assert.equal(terminalControlSequence(enter, ipad), null);
+  assert.equal(terminalControlSequence({ ...enter, ctrlKey: true }, apple), null);
+  for (const modifier of ["shiftKey", "altKey", "metaKey"]) {
+    assert.equal(terminalControlSequence({ ...enter, ctrlKey: true, [modifier]: true }, ipad), null);
+  }
+});
+
 test("leaves the platform paste accelerator to the browser's paste event", () => {
   // Consuming these would cancel the paste event ghostty-web reads.
   assert.equal(terminalPasteSource({ key: "v", metaKey: true }, apple), "native");

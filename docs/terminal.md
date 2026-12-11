@@ -309,10 +309,15 @@ selection when typing**.
 
 Open terminal hyperlinks with `Cmd`-click on macOS or `Ctrl`-click elsewhere.
 This covers both addresses in the text and OSC 8 hyperlinks (`ls --hyperlink`,
-for example), but only `http` and `https` ones open. A link to `localhost` or
-`127.0.0.1`, printed or OSC 8, opens in a Browser window, which reaches the
-host's ports, rather than a new tab. An address wrapped onto the next row opens
-whole from either row. Hover over an OSC 8 link to see its address along the
+for example), but only `http` and `https` ones open. A link to `localhost`,
+`127.0.0.1` or `0.0.0.0`, printed or OSC 8, opens in a Browser window, which
+reaches the host's ports, rather than a new tab. `0.0.0.0`, which servers
+listening on all interfaces print, opens as `127.0.0.1`. An address wrapped onto the next row opens
+whole from either row. That includes a full-screen program breaking a long
+address at the edge of the window or of a box it drew: when the next row
+carries on inside the same box, looks like the rest of an address (or is a
+word on its own), and does not start a new one, the two are opened as one.
+A box border touching an address is not part of it. Hover over an OSC 8 link to see its address along the
 bottom of the pane, since its text can say anything.
 On macOS, `Ctrl`-click opens the terminal context menu and preserves selected
 text for Copy. Interrupted selection drags stop when focus is lost or the

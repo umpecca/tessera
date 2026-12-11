@@ -76,6 +76,17 @@ test("pane-specific settings survive serialization but credentials and views do 
   assert.ok(!JSON.stringify(body).includes("secret"));
 });
 
+test("3270 panes save their host and options, but never the live session", () => {
+  const tn3270 = { id: "mainframe", kind: "tn3270", tn3270Target: "mvs.example:992", tn3270Tls: true,
+    tn3270InsecureTls: true, tn3270Model: "5", tn3270: { session: { screen: "live" } } };
+  const { body } = document([tn3270, { id: "vnc", kind: "vnc", vncTarget: "localhost:5900" }]);
+  assert.deepEqual(
+    [body.panes[0].tn3270Target, body.panes[0].tn3270Tls, body.panes[0].tn3270InsecureTls, body.panes[0].tn3270Model],
+    ["mvs.example:992", true, true, "5"]);
+  assert.equal(body.panes[0].tn3270, undefined);
+  assert.deepEqual([body.panes[1].tn3270Target, body.panes[1].tn3270Tls, body.panes[1].tn3270Model], ["", false, ""]);
+});
+
 test("missing workspace names and active panes retain the wire-format defaults", () => {
   const { body } = document([{ id: "pending", kind: "pending" }], { name: "", activePaneID: "pending" });
   assert.equal(body.name, "Default");

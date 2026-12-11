@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- A terminal link to `0.0.0.0` (as development servers listening on all
+  interfaces print it) opens in a Browser window at `127.0.0.1`, like
+  `localhost` links. Typing `0.0.0.0:PORT` in a Browser window works too.
+
+- Cmd/Ctrl-clicking addresses in full-screen terminal programs works more
+  reliably. The clickable area no longer drifts to the right after emoji or
+  Nerd Font icons earlier on the row, a box border touching an address is no
+  longer included in it, and an address the program breaks at the edge of the
+  window or of a box opens whole from any of its rows.
+
+- **Ctrl+Enter** on a hardware keyboard reaches the focused terminal in the
+  native iPad app. Update both the app and the Tessera server to use it.
+
+- **New 3270** opens an IBM 3270 terminal for mainframe hosts, Hercules and
+  public TN3270 servers. The Tessera server connects to the host, with TLS
+  if you ask for it, and the pane speaks TN3270E or TN3270. It supports
+  models 2-5 (up to 27x132), colour and highlighting, protected and numeric
+  fields, PF/PA keys (also on a **Keys...** menu for iPads), and copy and
+  paste. The screen is scaled to fit the window, and Ctrl/Cmd +/-/0 zooms.
+  See [3270 panes](docs/tn3270.md).
+
 - **Settings → Terminal → Blinking cursor** turns off the blinking cursor (and
   blinking text) without the rest of Older Mac mode. It is on by default and
   saved in this browser; programs still choose the cursor's shape.
