@@ -248,3 +248,61 @@ test("native row failures restore readers and a full retry sees correct styled a
     assert.deepEqual(renderer.render(buffer, true), expected);
   } finally { buffer.exports = e; buffer.free(); }
 });
+
+test("only the live painter borrows the decoded cells and history retains owned rows", async () => {
+  const buffer = await nativeBuffer(20, 12);
+  class Renderer {
+    render(buffer, force, viewportY) {
+      const line = buffer.getLine(0, this);
+      const owned = buffer.getLine(0);
+      const unrelated = buffer.getLine(0, {});
+      assert.deepEqual(line, owned);
+      assert.notEqual(line[0], owned[0]);
+      assert.notEqual(line[0], unrelated[0]);
+      owned[0].codepoint = 0;
+      assert.equal(line[0].codepoint, 65);
+      if (viewportY) {
+        assert.notEqual(line[0], buffer.cellPool[0]);
+        return line;
+      }
+      assert.equal(line[0], buffer.cellPool[0]);
+      buffer.memory.grow(1);
+      assert.equal(buffer.getLine(1, this)[0].codepoint, 66);
+      assert.equal(line[0].codepoint, 65);
+    }
+  }
+  installTerminalViewportReader(Renderer);
+  const renderer = new Renderer(), original = buffer.getLine;
+  try {
+    buffer.write("A\r\nB");
+    renderer.render(buffer, true, 0);
+    const retained = renderer.render(buffer, false, 0.25);
+    assert.equal(buffer.getLine, original);
+    assert.notEqual(buffer.getLine(0, renderer)[0], buffer.cellPool[0]);
+    buffer.write("\x1b[Hchanged");
+    assert.equal(buffer.getLine(0)[0].codepoint, 99);
+    assert.equal(retained[0].codepoint, 65);
+  } finally { buffer.free(); }
+});
+
+test("sparse painter rows survive later decodes and keep non-painter copies independent", async () => {
+  const buffer = await nativeBuffer(20, 12);
+  class Renderer {
+    render(buffer) {
+      const first = buffer.getLine(0, this);
+      assert.equal(buffer.getLine(0, this), first);
+      buffer.getLine(0)[0].codepoint = 0;
+      for (let row = 1; row <= 8; row++) buffer.getLine(row, this);
+      // The ninth read promotes to a bulk decode, reusing the cell pool.
+      assert.equal(first[0].codepoint, 65);
+      assert.notEqual(first[0], buffer.cellPool[0]);
+      assert.deepEqual(buffer.getLine(0), first);
+    }
+  }
+  installTerminalViewportReader(Renderer);
+  try {
+    buffer.update(); buffer.markClean();
+    buffer.write("A\r\nB");
+    new Renderer().render(buffer);
+  } finally { buffer.free(); }
+});

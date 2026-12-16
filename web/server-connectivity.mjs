@@ -20,8 +20,9 @@ export function createConnectivity(dependencies, platform = globalThis) {
     serverHealthPollInterval: undefined,
     serverConnectionState: undefined,
     serverConnectionLastHealthy: undefined,
-    serverConnectionGraceUntil: undefined,
-    serverConnectionNoticeShown: undefined,
+    noticeStart: null,
+    lastRecovery: -Infinity,
+    recovery: null,
     serverHealthMonitorTimer: undefined,
     serverHealthProbe: undefined,
     serverUpdateRestarting: undefined,
@@ -38,7 +39,6 @@ export function createConnectivity(dependencies, platform = globalThis) {
   };
 
   function handleDocumentVisibilityChange() {
-    feature.checkForBrowserWake();
     dependencies.terminal().updateTerminalDocumentVisibility();
     dependencies.terminal().updateTerminalFocus();
     if (feature.serverHealthMonitorTimer !== null) feature.scheduleServerHealthPolling();
@@ -60,14 +60,8 @@ export function createConnectivity(dependencies, platform = globalThis) {
     // sleep waiting may be well past the moment it meant to try again — and
     // after a machine suspends, the socket it was holding can be gone without
     // having said so.
-    // ResizeObserver delivery can also be throttled while hidden, so measure
-    // every visible terminal before resuming its connection.
-    for (const rect of dependencies.desktop().rectangles) {
-      if (rect.kind === "terminal" && !rect.minimized) dependencies.terminal().requestTerminalFit(rect);
-    }
-    feature.startServerConnectionGrace();
-    dependencies.terminal().resumeTerminalConnections();
-    void feature.checkServerConnection({ force: true });
+    feature.checkForBrowserWake();
+    void feature.recoverAfterBrowserWake("foreground");
     if (dependencies.phone().phoneView.active) void dependencies.phone().refreshPhoneWorkspace();
   }
 
@@ -80,116 +74,117 @@ export function createConnectivity(dependencies, platform = globalThis) {
     void feature.recoverAfterBrowserWake();
   }
 
-  async function recoverAfterBrowserWake() {
+  async function recoverAfterBrowserWake(trigger = "wake") {
+    const start = platform.performance.now();
+    // Native resume, visibility and the clock check commonly arrive together.
+    if (feature.serverUpdateRestarting || platform.document.hidden ||
+        (start - feature.lastRecovery < 250 && trigger !== "retry")) return;
+    feature.lastRecovery = start;
     const recoveryID = ++feature.wakeRecoveryID;
-    feature.startServerConnectionGrace();
+    const desktop = dependencies.desktop();
+    const active = desktop.activeRect;
+    const metrics = {
+      trigger, reachableMs: null, activeReadyMs: null, firstPaintMs: null, allTerminalsMs: null,
+      replacements: 0, replayBytes: 0, resets: 0,
+      pageReloaded: platform.performance.getEntriesByType?.("navigation")[0]?.type === "reload",
+    };
+    feature.recovery = { start, active: null, metrics };
     feature.wakeRecoveryActive = true;
     feature.wakeRecoveryHealthReady = false;
     feature.wakeRecoveryTerminals.clear();
-    platform.window.clearTimeout(feature.wakeRecoveryStatusHideTimer);
-    feature.wakeRecoveryStatusHideTimer = null;
-
-    for (const rect of dependencies.desktop().rectangles) {
-      const terminalState = rect.kind === "terminal" ? rect.terminal : null;
-      if (!terminalState?.term) continue;
-      if (terminalState.outputPaused) continue;
+    const ordered = [...desktop.rectangles].sort((a, b) => Number(b === active) - Number(a === active));
+    for (const rect of ordered) {
+      const state = rect.kind === "terminal" ? rect.terminal : null;
+      if (!state?.term || state.outputPaused || (rect.terminalStatus && !rect.terminalStatus.reconnect)) continue;
       dependencies.terminal().requestTerminalFit(rect);
-      terminalState.term.requestFullRedraw?.();
-      if (rect.terminalStatus && !rect.terminalStatus.reconnect) continue;
-
-      feature.wakeRecoveryTerminals.add(terminalState);
-      terminalState.wakeRecoveryID = recoveryID;
-      if (terminalState.reconnectTimer !== null) {
-        platform.window.clearTimeout(terminalState.reconnectTimer);
-        terminalState.reconnectTimer = null;
-      }
-      terminalState.reconnectAttempts = 0;
-      const oldSocket = terminalState.socket;
-      dependencies.terminal().connectTerminalSocket(rect);
-      if (oldSocket?.readyState === platform.WebSocket.OPEN || oldSocket?.readyState === platform.WebSocket.CONNECTING) {
-        oldSocket.close(1000, "Reconnecting after wake");
-      }
+      feature.wakeRecoveryTerminals.add(state);
+      if (rect === active) feature.recovery.active = state;
+      state.wakeRecoveryID = recoveryID;
+      if (state.resumingVisibility) metrics.replacements++;
+      state.recoveryMetrics = metrics;
+      dependencies.terminal().terminalConnections.recover(rect, recoveryID);
     }
     feature.updateWakeRecoveryStatus();
-
+    const revalidating = dependencies.workspace().workspacePersistence.needsRevalidation;
     const healthy = await feature.checkServerConnection({ force: true });
-    if (recoveryID !== feature.wakeRecoveryID) return;
-    if (healthy) feature.wakeRecoveryHealthReady = true;
-    feature.updateWakeRecoveryStatus();
+    if (healthy && !revalidating && recoveryID === feature.wakeRecoveryID && !dependencies.phone().phoneView.active) {
+      await dependencies.workspace().workspacePersistence.refreshIfClean();
+    }
   }
 
-  function completeTerminalWakeRecovery(terminalState) {
-    if (!feature.wakeRecoveryActive || terminalState?.wakeRecoveryID !== feature.wakeRecoveryID) return;
-    terminalState.wakeRecoveryID = 0;
-    feature.wakeRecoveryTerminals.delete(terminalState);
+  function completeTerminalWakeRecovery(state) {
+    if (!feature.wakeRecoveryActive || state?.wakeRecoveryID !== feature.wakeRecoveryID) return;
+    state.wakeRecoveryID = 0;
+    state.recoveryMetrics = null;
+    feature.wakeRecoveryTerminals.delete(state);
+    const { active, metrics, start } = feature.recovery;
+    if (active === state) feature.recovery.active = null;
+    if (active === state && state.socket?.readyState === platform.WebSocket.OPEN && !state.outputPaused) {
+      metrics.activeReadyMs = Math.round(platform.performance.now() - start);
+      state.term.onRecoveryPaint = () => { metrics.firstPaintMs = Math.round(platform.performance.now() - start); };
+      state.term.requestFullRedraw?.();
+    }
     feature.updateWakeRecoveryStatus();
   }
 
   function updateWakeRecoveryStatus() {
     if (!feature.wakeRecoveryActive) return;
-    const pending = feature.wakeRecoveryTerminals.size;
-    if (!feature.wakeRecoveryHealthReady || pending > 0) {
-      feature.wakeRecoveryStatus.textContent = pending > 0
-        ? `Reconnecting after wake… ${pending} terminal${pending === 1 ? "" : "s"}`
-        : "Checking Tessera after wake…";
-      feature.wakeRecoveryStatus.hidden = false;
-      return;
+    const { active, metrics, start } = feature.recovery;
+    const elapsed = Math.round(platform.performance.now() - start);
+    if (feature.wakeRecoveryHealthReady) metrics.reachableMs ??= elapsed;
+    if (!feature.wakeRecoveryTerminals.size) metrics.allTerminalsMs ??= elapsed;
+    if (feature.wakeRecoveryHealthReady && !feature.serverConnectionState.state && !feature.wakeRecoveryTerminals.has(active)) {
+      feature.hideServerConnectionNotice();
+      if (!feature.wakeRecoveryTerminals.size) feature.wakeRecoveryActive = false;
+    } else {
+      feature.showServerConnectionNotice();
     }
-    feature.wakeRecoveryActive = false;
-    feature.wakeRecoveryStatus.textContent = "Ready after wake";
-    feature.wakeRecoveryStatus.hidden = false;
-    feature.wakeRecoveryStatusHideTimer = platform.window.setTimeout(() => {
-      feature.wakeRecoveryStatus.hidden = true;
-      feature.wakeRecoveryStatusHideTimer = null;
-    }, 2000);
   }
 
-  function startServerConnectionGrace() {
-    feature.serverConnectionGraceUntil = platform.performance.now() + serverConnectionWakeGrace;
-  }
-
-  function inServerConnectionGrace() {
-    return platform.performance.now() < feature.serverConnectionGraceUntil;
-  }
-
-  // The compact status stands in for the dialog while the network comes back.
-  // Wake recovery shows its own text in the same place.
-  function showServerConnectionNotice(text, { hideAfter = 0 } = {}) {
+  function showServerConnectionNotice() {
+    const now = platform.performance.now();
+    feature.noticeStart ??= now;
+    const elapsed = now - feature.noticeStart;
+    const status = feature.wakeRecoveryStatus;
     platform.window.clearTimeout(feature.wakeRecoveryStatusHideTimer);
-    feature.wakeRecoveryStatusHideTimer = null;
-    feature.serverConnectionNoticeShown = !hideAfter;
-    feature.wakeRecoveryStatus.textContent = text;
-    feature.wakeRecoveryStatus.hidden = false;
-    if (!hideAfter) return;
-    feature.wakeRecoveryStatusHideTimer = platform.window.setTimeout(() => {
-      feature.wakeRecoveryStatus.hidden = true;
-      feature.wakeRecoveryStatusHideTimer = null;
-    }, hideAfter);
+    const next = [1000, 5000, serverConnectionWakeGrace, 30000].find(ms => elapsed < ms);
+    if (next) {
+      feature.wakeRecoveryStatusHideTimer = platform.window.setTimeout(() => {
+        if (feature.noticeStart !== null) feature.showServerConnectionNotice();
+      }, next - elapsed);
+    }
+    if (elapsed < 1000) return;
+    status.hidden = false;
+    const message = elapsed < 5000 ? "Connecting…" : elapsed < serverConnectionWakeGrace ? "Reconnecting…" :
+      elapsed < 30000 ? "Connection interrupted" : "Check the network and Tessera host";
+    if (status.firstChild?.textContent === message) return;
+    status.textContent = message;
+    if (elapsed >= serverConnectionWakeGrace) {
+      const retry = platform.document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", () => {
+        void feature.recoverAfterBrowserWake("retry");
+      });
+      status.appendChild(retry);
+    }
   }
 
   function hideServerConnectionNotice() {
-    if (!feature.serverConnectionNoticeShown) return;
-    feature.serverConnectionNoticeShown = false;
-    if (!feature.wakeRecoveryActive) feature.wakeRecoveryStatus.hidden = true;
+    platform.window.clearTimeout(feature.wakeRecoveryStatusHideTimer);
+    feature.noticeStart = null;
+    feature.wakeRecoveryStatus.hidden = true;
+    feature.wakeRecoveryStatus.textContent = "";
   }
 
-  // Shows the dialog for an outage, or only the compact status during the
-  // grace after wake or returning to the foreground.
   function reportServerConnectionLoss(state, { manual = false } = {}) {
-    if (!manual && feature.serverConnectionModal.hidden && feature.inServerConnectionGrace()) {
-      if (!feature.wakeRecoveryActive) feature.showServerConnectionNotice("Reconnecting…");
-      return;
-    }
-    feature.showServerConnectionModal(state);
+    if (manual || !feature.serverConnectionModal.hidden) feature.showServerConnectionModal(state);
+    else feature.showServerConnectionNotice();
   }
 
-  // The server answered after trouble. Terminals resume by themselves and the
-  // workspace revision is revalidated, so this needs no reload.
   function finishServerReconnect() {
-    const shown = !feature.serverConnectionModal.hidden || feature.serverConnectionNoticeShown;
     feature.hideServerConnectionModal();
-    feature.serverConnectionNoticeShown = false;
-    if (shown && !feature.wakeRecoveryActive) feature.showServerConnectionNotice("Reconnected", { hideAfter: 2000 });
+    if (!feature.wakeRecoveryActive) feature.hideServerConnectionNotice();
   }
 
   function startServerConnectionMonitor() {
@@ -233,8 +228,7 @@ export function createConnectivity(dependencies, platform = globalThis) {
     feature.checkForBrowserWake();
     // The panes do not wait for the probe to confirm what the browser just
     // said; a failed attempt costs one round trip and reschedules itself.
-    dependencies.terminal().resumeTerminalConnections();
-    void feature.checkServerConnection({ force: true });
+    void feature.recoverAfterBrowserWake("network");
   }
 
   async function probeServerHealth() {
@@ -273,10 +267,6 @@ export function createConnectivity(dependencies, platform = globalThis) {
     if (feature.serverUpdateRestarting) {
       return healthy;
     }
-    if (healthy && feature.wakeRecoveryActive) {
-      feature.wakeRecoveryHealthReady = true;
-      feature.updateWakeRecoveryStatus();
-    }
     // The probe reaches the server over the same network the terminal sockets
     // use, so an answer after a spell of trouble is the earliest evidence a
     // waiting pane could act on. Only the recovery is interesting: healthy
@@ -290,6 +280,10 @@ export function createConnectivity(dependencies, platform = globalThis) {
       force,
     });
 
+    if (healthy && feature.wakeRecoveryActive) {
+      feature.wakeRecoveryHealthReady = true;
+      feature.updateWakeRecoveryStatus();
+    }
     if (!healthy && feature.serverConnectionState.state) {
       dependencies.workspace().markWorkspaceDisconnected();
     }
@@ -625,8 +619,6 @@ export function createConnectivity(dependencies, platform = globalThis) {
   function initializeServerConnectionState() {
     feature.serverConnectionState = { failures: 0, state: "" };
     feature.serverConnectionLastHealthy = null;
-    feature.serverConnectionGraceUntil = 0;
-    feature.serverConnectionNoticeShown = false;
   }
 
   function initializeServerHealthMonitorTimer() {
@@ -673,8 +665,6 @@ export function createConnectivity(dependencies, platform = globalThis) {
     recoverAfterBrowserWake,
     completeTerminalWakeRecovery,
     updateWakeRecoveryStatus,
-    startServerConnectionGrace,
-    inServerConnectionGrace,
     showServerConnectionNotice,
     hideServerConnectionNotice,
     reportServerConnectionLoss,

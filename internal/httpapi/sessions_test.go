@@ -58,6 +58,21 @@ func TestSessionAPIAndUserSettings(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode created session: %v", err)
 	}
+	activate := "/api/users/alice/sessions/" + created.ID + "/activate"
+	response = request(http.MethodPost, activate, nil)
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("legacy activation = %d, body = %s", response.Code, response.Body.String())
+	}
+	response = request(http.MethodPost, "/api/users/bob/sessions/"+created.ID+"/activate?workspace=1", nil)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("cross-user activation = %d", response.Code)
+	}
+	response = request(http.MethodPost, activate+"?workspace=1", nil)
+	var opened store.Workspace
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &opened) != nil ||
+		opened.ID != created.ID || opened.OwnerID != "alice" || opened.Revision == "" || opened.Panes == nil {
+		t.Fatalf("activation workspace = %d, body = %s", response.Code, response.Body.String())
+	}
 	response = request(http.MethodPatch, "/api/users/bob/sessions/"+created.ID, map[string]string{"name": "Stolen"})
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("cross-user rename status = %d, body = %s", response.Code, response.Body.String())

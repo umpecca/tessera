@@ -1,3 +1,4 @@
+import { predictionShowAboveMs } from "./terminal-prediction.mjs";
 import { clipboardBridgeNeedsUpdate } from "./clipboard-bridge.mjs";
 import { compatibilityDiagnostics, detectCompatibility } from "./compatibility.mjs";
 import { KeyReadout, keyReadoutShouldPreventKeydown } from "./key-readout.mjs";
@@ -120,6 +121,7 @@ export function createSettings(dependencies, platform = globalThis) {
       serverHealthy: dependencies.connectivity().serverConnectionLastHealthy,
       serverState: dependencies.connectivity().serverConnectionState.state,
     });
+    info.recovery = dependencies.connectivity().recovery?.metrics;
     info.rendererRows = [];
     info.renderingCosts = dependencies.desktop().rectangles.filter(rect => rect.kind === "terminal" && rect.terminal?.term)
       .map((rect, index) => {
@@ -153,14 +155,16 @@ export function createSettings(dependencies, platform = globalThis) {
 
   // describeTypingPrediction says whether predictions are drawn and why, from
   // the echo time the predictor has measured.
-  function describeTypingPrediction({ mode, latencyMs, showing, underlined }) {
+  function describeTypingPrediction({ mode, latencyMs, autoEchoMs, showing, underlined }) {
     const label = { auto: "Auto", always: "Always", off: "Off" }[mode] || mode;
     if (mode === "off") return "Off";
     const measured = latencyMs === null ? "no echo measured yet" : `echo ${latencyMs} ms`;
     const marks = "underlined above 80 ms or after a wrong guess";
     const drawing = underlined ? "drawing underlined" : "drawing";
     if (mode === "always") return `${label}, ${drawing} (${measured}; ${marks})`;
-    return `${label}, ${showing ? drawing : "not drawing"} (${measured}; draws above 20 ms, ${marks})`;
+    const estimate = autoEchoMs != null && Math.round(autoEchoMs) !== latencyMs
+      ? `, Auto estimate ${autoEchoMs} ms` : "";
+    return `${label}, ${showing ? drawing : "not drawing"} (${measured}${estimate}; draws above ${predictionShowAboveMs} ms, ${marks})`;
   }
 
   // describeEchoBreakdown splits recent echoes into time in the page before

@@ -92,3 +92,62 @@ test("terminal abnormal closes probe authenticated hosts and retry callbacks res
   [...f.timers.keys()][0]();
   assert.equal(f.sockets.length, 1);
 });
+
+test("only a matching heartbeat keeps the socket and completes wake", () => {
+  const f = fixture();
+  f.controller.connect(f.rect);
+  const socket = f.sockets[0];
+  socket.readyState = 1;
+  f.state.wakeRecoveryID = 4;
+  f.controller.recover(f.rect, 4);
+  assert.deepEqual(socket.sent.at(-1), { type: "ping", id: "4" });
+  socket.emit("message", { data: '{"type":"pong","id":"3"}' });
+  assert.equal(f.timers.size, 1);
+  socket.emit("message", { data: '{"type":"pong","id":"4"}' });
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.effects.at(-1), "attached");
+  assert.equal(f.sockets.length, 1);
+});
+
+test("missed heartbeat replaces once and ignores late replies and retired panes", () => {
+  const f = fixture();
+  f.controller.connect(f.rect);
+  const socket = f.sockets[0];
+  socket.readyState = 1;
+  f.state.wakeRecoveryID = 2;
+  f.controller.recover(f.rect, 2);
+  const [timeout, delay] = [...f.timers][0];
+  assert.equal(delay, 300);
+  timeout();
+  assert.equal(f.sockets.length, 2);
+  assert.equal(socket.closes.length, 1);
+  socket.emit("message", { data: '{"type":"pong","id":"2"}' });
+  assert.ok(!f.effects.includes("attached"));
+  f.state.socket.readyState = 0;
+  f.controller.recover(f.rect, 2);
+  assert.equal(f.sockets.length, 2);
+  f.rect.terminal = null;
+  for (const timer of f.timers.keys()) timer();
+  assert.equal(f.sockets.length, 2);
+});
+
+test("input attempted during a probe or disconnect is visibly refused and never replayed", async () => {
+  const { createTerminal } = await import("./terminal-view.mjs");
+  const sent = [], notices = [];
+  const terminal = createTerminal({
+    phone: () => ({ phoneView: { active: false } }),
+    workspace: () => ({ setWorkspaceStatus: (_, message) => notices.push(message) }),
+  }, { WebSocket: { OPEN: 1 } });
+  terminal.terminalTextEncoder = new TextEncoder();
+  const socket = { readyState: 1, send: bytes => sent.push(new TextDecoder().decode(bytes)) };
+  const rect = { terminal: { socket, probe: { id: "wake" } } };
+  for (const data of ["x", "\r", "\x03", "\x1b[200~paste\x1b[201~"]) terminal.sendTerminalKeys(rect, data);
+  rect.terminal.probe = null;
+  socket.readyState = 3;
+  terminal.sendTerminalKeys(rect, "y");
+  socket.readyState = 1;
+  terminal.sendTerminalKeys(rect, "z");
+  assert.deepEqual(sent, ["z"]);
+  assert.equal(notices.length, 5);
+  assert.ok(notices.every(message => message.includes("not sent")));
+});

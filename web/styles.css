@@ -4542,6 +4542,17 @@ button.rdp-video.is-active {
   user-select: none;
 }
 
+.wake-recovery-status:has(button) {
+  height: auto;
+  white-space: normal;
+}
+
+.wake-recovery-status button {
+  pointer-events: auto;
+  margin-left: 8px;
+  font: inherit;
+}
+
 .wake-recovery-status[hidden] { display: none; }
 
 .clipboard-setup-prompt[hidden] { display: none; }
@@ -5717,4 +5728,39 @@ html[data-phone-selecting] .is-phone-open .terminal-container {
   min-height: 32px;
   font-size: 0.8125rem;
   color: var(--text);
+}
+
+.speed-test {
+  padding: 0;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.speed-test::backdrop { background: var(--overlay-backdrop); }
+.speed-test-body { display: grid; gap: 10px; padding: 14px; }
+.speed-test-rates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.speed-test-rates > div {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: var(--pane-bg);
+  border: 1px solid var(--border-strong);
+}
+.speed-test-rates strong { font-size: 0.875rem; }
+.speed-test table { width: 100%; border-collapse: collapse; }
+.speed-test th, .speed-test td {
+  text-align: right;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--bevel-lo);
+}
+.speed-test th:first-child { text-align: left; }
+.speed-test .rename-window-actions { flex-wrap: wrap; }
+.speed-test .settings-background-button { min-height: 34px; }
+.speed-test button:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 470px) {
+  .speed-test-body { padding: 10px; }
+  .speed-test table { font-size: 0.625rem; }
 }

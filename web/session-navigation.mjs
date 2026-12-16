@@ -340,11 +340,8 @@ export function createNavigation(dependencies, platform = globalThis) {
       if (!options.skipSave && feature.currentSessionID) {
         await dependencies.workspace().flushWorkspaceSave();
       }
-      const workspace = await dependencies.workspace().fetchWorkspace(session.id);
-      const activated = await platform.fetch(`${feature.userAPIPath("sessions")}/${encodeURIComponent(session.id)}/activate`, { method: "POST" });
-      if (!activated.ok) {
-        throw new Error(`activate session failed: ${activated.status}`);
-      }
+      const activateURL = `${feature.userAPIPath("sessions")}/${encodeURIComponent(session.id)}/activate`;
+      const workspace = await dependencies.workspace().fetchWorkspace(session.id, { activateURL });
       // The old workspace remains usable during network requests. Include any
       // edits made while the target was loading before replacing its panes.
       if (!options.skipSave && feature.currentSessionID) {

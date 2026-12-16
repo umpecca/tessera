@@ -309,11 +309,41 @@ func (c *Core) call(name string, args ...uint64) (uint64, error) {
 }
 
 func (c *Core) Write(data []byte) error {
+	_, err := c.write(data, nil)
+	return err
+}
+
+// EffectCounters records the last values observed by the host session.
+type EffectCounters struct {
+	Bells, Progress, SynchronizedStarts uint32
+}
+
+// PendingEffects matches the bits returned by host_write in attention_api.zig.
+type PendingEffects uint32
+
+const (
+	PendingReplies PendingEffects = 1 << iota
+	PendingClipboard
+	PendingAudio
+	PendingFiles
+	PendingAlerts
+	PendingCommands
+	PendingProgress
+	PendingSynchronizedOutput
+)
+
+// WriteHost reports whether a nonempty write left any queued effects or
+// changed counters. The caller still drains them in the usual order.
+func (c *Core) WriteHost(data []byte, seen EffectCounters) (PendingEffects, error) {
+	return c.write(data, &seen)
+}
+
+func (c *Core) write(data []byte, seen *EffectCounters) (PendingEffects, error) {
 	if len(data) == 0 {
-		return nil
+		return 0, nil
 	}
 	if c == nil || c.module == nil {
-		return errors.New("terminal core is closed")
+		return 0, errors.New("terminal core is closed")
 	}
 	p := c.inputPtr
 	if len(data) > c.inputCapacity {
@@ -325,10 +355,10 @@ func (c *Core) Write(data []byte) error {
 		var err error
 		p, err = c.call("ghostty_wasm_alloc_u8_array", uint64(capacity))
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if p == 0 {
-			return errors.New("terminal input allocation failed")
+			return 0, errors.New("terminal input allocation failed")
 		}
 		if capacity > maximumInputBufferBytes {
 			// Exceptional writes must not retain an oversized scratch region.
@@ -342,10 +372,15 @@ func (c *Core) Write(data []byte) error {
 		}
 	}
 	if !c.module.Memory().Write(uint32(p), data) {
-		return errors.New("terminal input exceeds memory")
+		return 0, errors.New("terminal input exceeds memory")
 	}
-	_, err := c.call("ghostty_terminal_write", c.handle, p, uint64(len(data)))
-	return err
+	if seen == nil {
+		_, err := c.call("ghostty_terminal_write", c.handle, p, uint64(len(data)))
+		return 0, err
+	}
+	pending, err := c.call("tessera_host_write", c.handle, p, uint64(len(data)),
+		uint64(seen.Bells), uint64(seen.Progress), uint64(seen.SynchronizedStarts))
+	return PendingEffects(pending), err
 }
 
 func (c *Core) Resize(cols, rows, cellWidth, cellHeight int) error {

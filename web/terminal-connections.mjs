@@ -31,9 +31,43 @@ export class TerminalConnections {
     return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/terminal?${params}`;
   }
 
+  cancelProbe(state) {
+    if (!state.probe) return;
+    this.timers.clearTimeout(state.probe.timer);
+    state.probe = null;
+  }
+
+  recover(rect, id) {
+    const state = rect.terminal, socket = state.socket;
+    this.cancelProbe(state);
+    const replace = () => {
+      if (rect.terminal !== state || state.socket !== socket || state.outputPaused ||
+          state.wakeRecoveryID !== id || (rect.terminalStatus && !rect.terminalStatus.reconnect)) return;
+      state.reconnectAttempts = 0;
+      this.connect(rect);
+      if (socket?.readyState === this.Socket.OPEN || socket?.readyState === this.Socket.CONNECTING) {
+        socket.close(1000, "Wake probe timed out");
+      }
+    };
+    // Visibility may just have started a new stream for a paused pane.
+    // Give that handshake time to finish, but bound a pre-sleep connection.
+    if (socket?.readyState === this.Socket.CONNECTING) {
+      state.probe = { timer: this.timers.setTimeout(replace, 1500) };
+      return;
+    }
+    if (socket?.readyState !== this.Socket.OPEN) return replace();
+    const timeout = Math.min(1200, Math.max(300, 3 * (state.lastProbeMs || 0)));
+    state.probe = { id: String(id), start: performance.now(), timer: this.timers.setTimeout(replace, timeout) };
+    try { socket.send(JSON.stringify({ type: "ping", id: String(id) })); }
+    catch { replace(); }
+  }
+
   connect(rect) {
     const state = rect?.terminal;
     if (!state?.term || rect.kind !== "terminal") return;
+    this.cancelProbe(state);
+    if (state.reconnectTimer !== null) this.timers.clearTimeout(state.reconnectTimer);
+    if (state.recoveryMetrics && state.socket) state.recoveryMetrics.replacements++;
     state.reconnectTimer = null;
     if (rect.terminalStatus) this.setStatus(rect, terminalConnectingStatus(rect.terminalStatus));
     const { term } = state;
@@ -57,6 +91,14 @@ export class TerminalConnections {
       if (!current()) return;
       if (typeof event.data === "string") {
         let message; try { message = JSON.parse(event.data); } catch { /* not a control */ }
+        if (message?.type === "pong") {
+          if (state.probe?.id && state.probe.id === message.id) {
+            state.lastProbeMs = performance.now() - state.probe.start;
+            this.cancelProbe(state);
+            this.attached(state);
+          }
+          return;
+        }
         if (state.files?.receive(message) || this.control(rect, state, message, event.data)) return;
       }
       if (state.outputPaused) return;
@@ -76,11 +118,17 @@ export class TerminalConnections {
     if (typeof message.host === "string") this.host(message.host);
     try { state.replica.attach(message); }
     catch (error) { state.socket?.close(4503, error.message.slice(0, 100)); return; }
+    this.cancelProbe(state);
+    if (state.recoveryMetrics) {
+      state.recoveryMetrics.replayBytes += message.replayBytes || 0;
+      if (message.reset) state.recoveryMetrics.resets++;
+    }
     state.snapshotIfChanged = false;
     this.attached(state);
   }
 
   closed(rect, state, event) {
+    this.cancelProbe(state);
     state.term?.resetPredictions?.();
     this.disconnectAudio(state.audioKey);
     state.files?.disconnect(); state.replica?.disconnect();
@@ -98,7 +146,10 @@ export class TerminalConnections {
     });
     if (outcome.closesPane) { this.retire(rect); return; }
     this.setStatus(rect, outcome);
-    if (!outcome.reconnect || state.outputPaused) return;
+    if (!outcome.reconnect || state.outputPaused) {
+      if (state.wakeRecoveryID) this.attached(state);
+      return;
+    }
     state.reconnectAttempts += 1;
     state.reconnectTimer = this.timers.setTimeout(() => {
       state.reconnectTimer = null;

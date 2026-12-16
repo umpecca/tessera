@@ -62,6 +62,10 @@ type API struct {
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/health", a.health)
+	mux.HandleFunc("GET /api/speed-test/ping", speedPing)
+	mux.HandleFunc("GET /api/speed-test/download", speedDownload)
+	mux.HandleFunc("POST /api/speed-test/upload", speedUpload)
+	mux.HandleFunc("GET /api/speed-test/ws", speedEcho)
 	mux.HandleFunc("/api/users", a.users)
 	mux.HandleFunc("/api/users/", a.userResources)
 	mux.HandleFunc("/api/workspace/", a.workspace)

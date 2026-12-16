@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 
 import { build } from "esbuild";
 
+import { fixGhosttyMouseCleanup } from "./ghostty-web-mouse-cleanup.mjs";
+import { markGhosttyPaintRows } from "./ghostty-web-paint-rows.mjs";
 import { guardGhosttyWebCodepoints } from "./ghostty-web-unicode-guard.mjs";
 import { alignGhosttyWebCanvasSizing } from "./ghostty-web-canvas-sizing.mjs";
 import { decodeGhosttyWebUnderlines } from "./ghostty-web-underlines.mjs";
@@ -20,7 +22,7 @@ const ghosttyWebUnicodeGuard = {
     buildContext.onLoad(
       { filter: /ghostty-web[\\/]dist[\\/]ghostty-web\.js$/ },
       async ({ path }) => {
-        const source = await fs.readFile(path, "utf8");
+        const source = fixGhosttyMouseCleanup(markGhosttyPaintRows(await fs.readFile(path, "utf8")));
         const pattern = /data:application\/wasm;base64,[A-Za-z0-9+/=]+/g;
         if ([...source.matchAll(pattern)].length !== 1) throw new Error("Pinned ghostty-web WASM bundle changed");
         return {

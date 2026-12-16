@@ -2,8 +2,7 @@ export const serverHealthFailureThreshold = 2;
 
 export const browserWakeClockGap = 10_000;
 
-// After wake or returning to the foreground the network is often still coming
-// up, so failed probes only show the compact status for this long.
+// Offer a manual retry only after allowing automatic recovery this long.
 export const serverConnectionWakeGrace = 15_000;
 
 // Date.now() advances while macOS sleeps, while Firefox's monotonic clock does

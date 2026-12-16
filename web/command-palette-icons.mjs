@@ -52,7 +52,7 @@ const commandIcons = {
   "copy-last-output": "copy", "repair-terminal-view": "repair", "rename-window": "rename",
   "maximize-toggle": "maximize", "minimize-toggle": "minimize", "dock-top": "top",
   "dock-left": "left", "dock-right": "right", "dock-bottom": "bottom", "destroy-window": "trash",
-  "local-https": "lock", "update-server": "update", "sign-out": "signout",
+  "speed-test": "network", "local-https": "lock", "update-server": "update", "sign-out": "signout",
 };
 
 export function createPaletteIcon(command, document) {

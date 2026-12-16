@@ -420,7 +420,7 @@ export class PhoneInput {
     if (!this.paneID || this.suspended) return;
     const text = this.field.value;
     if (!text && !enter) return;
-    this.options.sendText(this.paneID, text, { enter });
+    if (this.options.sendText(this.paneID, text, { enter }) === false) return;
     this.showNotice("");
     this.field.value = "";
     this.options.storage?.remove(phoneDraftStoragePrefix + this.paneID);

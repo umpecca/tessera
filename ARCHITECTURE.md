@@ -201,8 +201,10 @@ Primary data flows:
 3. Client-side edits and geometry changes are debounced into whole-workspace
    saves. Each document carries an opaque revision, and SQLite conditionally
    replaces it only when the submitted revision is current. A reconnecting
-   browser revalidates before resuming autosave; conflicts pause saving until
-   the latest document is reloaded. Retired pane documents remain opaque archive
+   browser revalidates before resuming autosave. Clean foreground visits can
+   apply simple geometry changes and appended terminals in place. An equivalent
+   revision or the client's own lost acknowledgement allows a single retry.
+   Other conflicting writes pause saving until the latest document is reloaded. Retired pane documents remain opaque archive
    fields and survive ordinary layout saves.
 4. Terminal panes attach through WebSocket to session-scoped PTY processes.
    Native OSC audio requests use a separate bounded live queue on that socket,
@@ -327,11 +329,17 @@ The SPA also implements overlapping window geometry, active-pane and z-order
 state, minimize/maximize/dock/restore behavior, the Deskbar, command palette,
 settings, themes, background images, user selection, named-session management,
 route/history synchronization, and client/server connection recovery. A
-low-frequency health monitor opens one recovery dialog after consecutive
-failures. For 15 seconds after wake or returning to the foreground, failures
-show only a compact "Reconnecting…" status. When health returns, the dialog
-closes without a reload: terminal sockets resume and the workspace revision is
-revalidated. Only the server-update fallback asks for a reload.
+low-frequency health monitor and foreground events drive a nonblocking
+recovery indicator. Wake probes the active terminal first. An open terminal
+socket gets a JSON ping with a recovery ID and a 300–1200 ms deadline based
+on prior response time. The host serializes the matching pong with terminal
+output. A missed deadline replaces the socket and resumes from the applied
+cursor. A paused stream already needs a fresh attachment on reveal, so a
+connecting socket gets up to 1500 ms to attach. Hidden output stays paused.
+A healthy active terminal can resume while other panes recover. The client
+never queues keystrokes across a disconnect. Recovery measurements stay
+in the page and are included in copied compatibility diagnostics.
+
 Per-user settings also carry a wheel sensitivity multiplier for
 Terminal panes, the selected
 terminal font and color mode, and the validated `TERM` capability name used

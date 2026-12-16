@@ -25,9 +25,9 @@ func TestFileLiveHiddenSubscribersAndNoReplay(t *testing.T) {
 	s, pty := stateSession(t)
 	s.manager = NewManager()
 	t.Cleanup(func() { s.closed.Store(true); s.manager.Close() })
-	a := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	a := s.subscribe(Cursor{OutputPaused: true})
 	defer a.Unsubscribe()
-	b := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	b := s.subscribe(Cursor{OutputPaused: true})
 	defer b.Unsubscribe()
 	a.EnableFiles("a")
 	b.EnableFiles("b")
@@ -44,7 +44,7 @@ func TestFileLiveHiddenSubscribersAndNoReplay(t *testing.T) {
 		default:
 		}
 	}
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
 	reconnect := s.subscribe(cursor)
 	defer reconnect.Unsubscribe()
 	reconnect.EnableFiles("late")
@@ -65,7 +65,7 @@ func TestFileQueueOverflowLeavesTextAndShellAlone(t *testing.T) {
 	s, _ := stateSession(t)
 	s.manager = NewManager()
 	t.Cleanup(s.manager.Close)
-	a := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	a := s.subscribe(Cursor{OutputPaused: true})
 	defer a.Unsubscribe()
 	a.EnableFiles("a")
 	var sub *subscriber
@@ -95,11 +95,8 @@ func TestTerminateWorkspaceOnlyCancelsItsFileTransfers(t *testing.T) {
 	manager := NewManager()
 	t.Cleanup(manager.Close)
 	attach := func(workspace string) (*ManagedSession, *Attachment) {
-		s := &ManagedSession{
-			manager: manager, workspaceID: workspace, paneID: "pane", epoch: "epoch",
-			subscribers: map[*subscriber]struct{}{},
-			scrollback:  scrollbackBuffer{limit: defaultScrollbackLimit},
-		}
+		s, _ := stateSession(t)
+		s.manager, s.workspaceID, s.paneID = manager, workspace, "pane"
 		manager.sessions[sessionKey(workspace, s.paneID)] = s
 		a := s.subscribe(Cursor{OutputPaused: true})
 		t.Cleanup(a.Unsubscribe)

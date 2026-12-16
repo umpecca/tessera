@@ -11,9 +11,9 @@ import (
 func TestVisibilityCatchUpReplaysSmallOrderedGapAndKeepsEffectsLiveOnly(t *testing.T) {
 	s, pty := stateSession(t)
 	s.publish(bytes.Repeat([]byte("previous build output\r\n"), 2000))
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 		Sequence: s.sequence, Offset: s.published, SnapshotIfChanged: true, CatchUpReplay: true}
-	hidden := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	hidden := s.subscribe(Cursor{OutputPaused: true})
 	defer hidden.Unsubscribe()
 	s.publish([]byte("\x1b[31"))
 	s.publish([]byte("mbuild progress\x1b[0m\r\n"))
@@ -88,7 +88,7 @@ func TestVisibilityCatchUpReplayBounds(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := stateSession(t)
-			cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+			cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 				SnapshotIfChanged: true, CatchUpReplay: true}
 			for range tc.events {
 				s.publish(bytes.Repeat([]byte("\r"), tc.bytes))
@@ -111,7 +111,7 @@ func TestVisibilityCatchUpReplayBounds(t *testing.T) {
 
 func TestVisibilityCatchUpCountsSanitizedClipboardWireSize(t *testing.T) {
 	s, _ := stateSession(t)
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 		SnapshotIfChanged: true, CatchUpReplay: true}
 	s.mu.Lock()
 	s.publishStateLocked(StateClipboard, bytes.Repeat([]byte("x"), maximumCatchUpReplayBytes+1))
@@ -129,10 +129,10 @@ func TestVisibilityCatchUpRejectsUnavailableOrMismatchedCursors(t *testing.T) {
 		t.Run(mismatch, func(t *testing.T) {
 			s, _ := stateSession(t)
 			s.publish([]byte("before"))
-			cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+			cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 				Sequence: s.sequence, Offset: s.published, SnapshotIfChanged: true, CatchUpReplay: true}
 			if mismatch == "evicted" {
-				s.scrollback.limit = 64
+				s.replayLimit = 64
 				s.publish(bytes.Repeat([]byte("\r"), 100))
 			} else {
 				s.publish([]byte("after"))
@@ -159,7 +159,7 @@ func TestVisibilityCatchUpRejectsUnavailableOrMismatchedCursors(t *testing.T) {
 func TestVisibilityCatchUpIdleViewAndLegacySnapshotPolicy(t *testing.T) {
 	s, _ := stateSession(t)
 	s.publish([]byte("before"))
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 		Sequence: s.sequence, Offset: s.published, SnapshotIfChanged: true, CatchUpReplay: true}
 	idle := s.subscribe(cursor)
 	defer idle.Unsubscribe()
@@ -184,9 +184,8 @@ func BenchmarkVisibilityCatchUp(b *testing.B) {
 			}
 			defer core.Close()
 			s := &ManagedSession{core: core, epoch: "benchmark", cols: 80, rows: 24, cellWidth: 8, cellHeight: 16}
-			s.scrollback.limit = defaultScrollbackLimit
 			s.publish(bytes.Repeat([]byte("previous build output for module 0123456789\r\n"), 2000))
-			cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+			cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 				Sequence: s.sequence, Offset: s.published, SnapshotIfChanged: true, CatchUpReplay: mode == "bounded_replay"}
 			s.publish([]byte("\r\x1b[2KBuilding module 123/456"))
 			sample := &Attachment{}

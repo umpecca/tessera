@@ -30,7 +30,7 @@ function fixture() {
   let now = 1_000;
   const timers = [], reloads = [], resumed = [];
   const health = { ok: true };
-  const persistence = { needsRevalidation: false, suspended: false };
+  const persistence = { refreshIfClean() {}, needsRevalidation: false, suspended: false };
   const platform = {
     document: { body: new Element("body"), createElement: tag => new Element(tag), activeElement: null, hidden: false },
     window: {
@@ -64,80 +64,72 @@ function fixture() {
   connectivity.initializeServerUpdateModal();
   connectivity.initializeWakeRecoveryStatus();
   return {
-    connectivity, health, persistence, reloads, resumed, timers,
+    dependencies, platform, connectivity, health, persistence, reloads, resumed, timers,
     advance: ms => { now += ms; },
     modal: () => connectivity.serverConnectionModal,
     status: () => connectivity.wakeRecoveryStatus,
   };
 }
 
-test("failures right after waking show only the compact status, then the dialog once the grace ends", async () => {
+test("ordinary outages progress silently to nonblocking retry and help", async () => {
   const f = fixture();
-  f.connectivity.startServerConnectionGrace();
   f.health.ok = false;
-  await f.connectivity.checkServerConnection({ force: true });
-  assert.equal(f.modal().hidden, true);
-  assert.equal(f.status().hidden, false);
-  assert.equal(f.status().textContent, "Reconnecting…");
-  f.advance(5_000);
-  await f.connectivity.checkServerConnection();
-  assert.equal(f.modal().hidden, true);
   f.connectivity.handleBrowserOffline();
-  assert.equal(f.modal().hidden, true, "an offline event inside the grace stays quiet too");
-  f.advance(serverConnectionWakeGrace);
-  await f.connectivity.checkServerConnection();
-  assert.equal(f.modal().hidden, false);
-  assert.equal(f.status().hidden, true, "the dialog replaces the compact status");
+  assert.equal(f.status().hidden, true);
+  for (const [time, message] of [[1000, "Connecting…"], [4000, "Reconnecting…"],
+    [serverConnectionWakeGrace - 5000, "Connection interrupted"], [15000, "Check the network and Tessera host"]]) {
+    f.advance(time);
+    f.timers.at(-1).callback();
+    assert.equal(f.modal().hidden, true);
+    assert.equal(f.status().textContent, message);
+  }
+  f.health.ok = true;
+  f.status().find(el => el.textContent === "Retry").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.status().hidden, true);
+  assert.equal(f.persistence.revalidated, true);
+  assert.equal(f.reloads.length, 0);
 });
 
-test("recovery closes the dialog without reloading and revalidates the workspace", async () => {
+test("healthy polling after failures resumes once without a success announcement", async () => {
   const f = fixture();
   f.health.ok = false;
   await f.connectivity.checkServerConnection();
+  assert.equal(f.persistence.needsRevalidation, false);
   await f.connectivity.checkServerConnection();
-  assert.equal(f.modal().hidden, false);
   assert.equal(f.persistence.needsRevalidation, true);
   f.health.ok = true;
   await f.connectivity.checkServerConnection();
-  assert.equal(f.modal().hidden, true);
-  assert.equal(f.status().textContent, "Reconnected");
-  assert.equal(f.status().hidden, false);
-  assert.equal(f.persistence.revalidated, true);
-  assert.equal(f.resumed.length, 1);
-  assert.equal(f.reloads.length, 0);
-  f.timers.at(-1).callback();
+  await f.connectivity.checkServerConnection();
   assert.equal(f.status().hidden, true);
-  await f.connectivity.checkServerConnection();
-  assert.equal(f.modal().hidden, true, "later healthy polls stay silent");
+  assert.equal(f.status().textContent, "");
   assert.equal(f.resumed.length, 1);
 });
 
-test("a quiet grace recovery replaces Reconnecting with Reconnected", async () => {
-  const f = fixture();
-  f.connectivity.startServerConnectionGrace();
-  f.health.ok = false;
-  await f.connectivity.checkServerConnection({ force: true });
-  f.health.ok = true;
-  await f.connectivity.checkServerConnection();
-  assert.equal(f.modal().hidden, true);
-  assert.equal(f.status().textContent, "Reconnected");
-  assert.equal(f.reloads.length, 0);
-});
-
-test("Reconnect closes the dialog on success instead of reloading", async () => {
-  const f = fixture();
-  f.health.ok = false;
-  f.connectivity.handleBrowserOffline();
-  assert.equal(f.modal().hidden, false);
-  f.health.ok = true;
-  const reconnect = f.modal().find(element => element.textContent === "Reconnect");
-  reconnect.listeners.click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(f.modal().hidden, true);
-  assert.equal(f.reloads.length, 0);
-  f.health.ok = false;
-  await f.connectivity.checkServerConnection({ manual: true, force: true });
-  assert.equal(f.modal().hidden, false, "a failed Reconnect keeps the dialog");
+test("wake probes active first, coalesces foreground signals and never waits on background panes for input", async () => {
+  const f = fixture(), order = [];
+  const pane = () => ({ kind: "terminal", terminal: { term: {}, socket: { readyState: 1 } } });
+  const active = pane(), other = pane(), paused = pane();
+  paused.terminal.outputPaused = true;
+  f.platform.WebSocket = { OPEN: 1 };
+  f.dependencies.desktop = () => ({ rectangles: [other, paused, active], activeRect: active });
+  f.dependencies.terminal = () => ({ requestTerminalFit() {}, terminalConnections: { recover: rect => order.push(rect) } });
+  await f.connectivity.recoverAfterBrowserWake();
+  await f.connectivity.recoverAfterBrowserWake("foreground");
+  assert.deepEqual(order, [active, other]);
+  f.advance(50);
+  f.connectivity.completeTerminalWakeRecovery(active.terminal);
+  f.advance(10);
+  active.terminal.term.onRecoveryPaint();
+  const metrics = f.connectivity.recovery.metrics;
+  assert.equal(metrics.activeReadyMs, 50);
+  assert.equal(metrics.firstPaintMs, 60);
+  assert.equal(metrics.allTerminalsMs, null);
+  assert.equal(f.status().hidden, true);
+  f.advance(2000);
+  f.connectivity.completeTerminalWakeRecovery(other.terminal);
+  assert.equal(metrics.allTerminalsMs, 2060);
+  assert.equal(f.status().hidden, true);
 });
 
 test("the server update fallback still offers Reload Tessera", () => {

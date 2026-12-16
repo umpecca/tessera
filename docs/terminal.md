@@ -129,7 +129,9 @@ use the others. Overlined text (`ESC [ 53 m`, `55` to stop) has a line along
 the top of each cell, as in Ghostty. Blinking text (`ESC [ 5 m`) blinks, as in
 xterm (Ghostty's app keeps it steady); it stays steady with **Settings →
 Terminal → Blinking cursor** off, in Older Mac mode, or when the system asks
-for reduced motion.
+for reduced motion. The text blink timer pauses when the terminal is
+minimized, fully covered, or in a hidden tab. It restarts after the terminal
+is visible again if the screen still contains blinking text.
 
 Programs can recolour a terminal while it runs, as base16-shell, vim and fzf
 themes do: OSC 4 sets entries of the 256-colour palette and OSC 104 resets
@@ -382,9 +384,12 @@ normally appears only after a round trip to the server. **Settings → Terminal
 in the manner of mosh. They look like ordinary text, since a quick echo
 replaces them within a frame or two; they are lightly underlined only while
 the echo time is above 80 ms, or after a wrong or slow guess until enough
-later echoes come back quickly. **Auto** (the default) turns on once the measured echo time exceeds
-20 ms, so a fast local connection looks unchanged; **Always** and **Off** are
-also available. The choice is saved in this browser.
+later echoes come back quickly. **Auto** (the default) turns on when its
+smoothed estimate rises above 12 ms and turns off below 10 ms. Between
+those thresholds, Auto keeps its current state. If four consecutive
+echoes cross the threshold in the same direction, Auto adjusts by the
+fourth confirmation. A group of edits confirmed together counts once.
+You can also choose **Always** or **Off**. The choice is saved in this browser.
 
 Predictions never change the terminal's contents. After Enter, arrow keys, a
 paste, or any wrong guess, nothing is predicted again until the server echoes
@@ -393,8 +398,8 @@ show typed text. Backspace removes a character that is still only predicted,
 and erases already-echoed text when the cursor is at the end of the line (not
 mid-line, where the shell shifts the rest of the line). Only single-width
 ASCII characters are predicted, and never past the end of the line. Settings
-→ Diagnostics shows whether prediction is drawing and the echo time it
-measured.
+→ Diagnostics shows whether prediction is drawing, the smoothed echo
+time and Auto's estimate when it differs after rounding.
 
 ## Appearance
 
@@ -546,6 +551,15 @@ New browsers use the **Standard** performance profile, **Experimental** terminal
 renderer, **Paint coalescing On**, and **Server output coalescing Off**. These
 preferences are saved in the current browser; existing selections take priority
 over the defaults. The renderer and coalescing controls are under **Advanced**.
+
+With **Paint coalescing On**, visible inactive terminals refresh streaming
+output at up to 30 fps, even when windows are side by side. They continue
+processing all output in order. When only these panes need a refresh,
+the scheduler waits until the next paint is near before requesting a frame.
+A shared timer ensures the last update appears even when output stops.
+Selecting a terminal restores its usual
+refresh rate. Typing, recovery and full redraws bypass this extra limit.
+Fully covered panes still pause as described above.
 
 **Experimental** accelerates ordinary text rows while retaining the established
 drawing paths for complex characters, styling, selection, and links. **Stable**

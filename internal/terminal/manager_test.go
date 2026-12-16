@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"tessera/internal/terminalcore"
 )
 
 type pidTestPTY struct{ pid int }
@@ -69,7 +71,8 @@ func (p *blockingTestPTY) Close() error {
 func TestProcessWatcherEndsASessionWhosePTYStaysReadable(t *testing.T) {
 	pty := &blockingTestPTY{closed: make(chan struct{})}
 	session := &Session{pty: pty, done: make(chan error, 1)}
-	managed := &ManagedSession{session: session, subscribers: map[*subscriber]struct{}{}}
+	managed, _ := stateSession(t)
+	managed.session = session
 	attachment := managed.subscribe(Cursor{})
 	events, unsubscribe := attachment.Events, attachment.Unsubscribe
 	defer unsubscribe()
@@ -118,7 +121,8 @@ func TestReadLoopEOFWaitsForTheProcessResult(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			session := &Session{pty: &pidTestPTY{pid: 7}, done: make(chan error, 1)}
-			managed := &ManagedSession{session: session, subscribers: map[*subscriber]struct{}{}}
+			managed, _ := stateSession(t)
+			managed.session = session
 			attachment := managed.subscribe(Cursor{OutputPaused: true})
 			defer attachment.Unsubscribe()
 
@@ -175,18 +179,17 @@ func TestATerminatedSessionIsNotAnExit(t *testing.T) {
 	}
 }
 
-func newTestSession(limit int) *ManagedSession {
-	return &ManagedSession{
-		subscribers: map[*subscriber]struct{}{},
-		scrollback:  scrollbackBuffer{limit: limit},
-	}
-}
-
 func receiveChunk(t *testing.T, events <-chan []byte) ([]byte, bool) {
 	t.Helper()
 	select {
-	case chunk, open := <-events:
-		return chunk, open
+	case frame, open := <-events:
+		if !open {
+			return nil, false
+		}
+		if len(frame) < StateFrameHeader || frame[0] != StateOutput {
+			t.Fatalf("expected output frame, got %x", frame)
+		}
+		return frame[StateFrameHeader:], true
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for terminal output")
 		return nil, false
@@ -197,7 +200,7 @@ func receiveChunk(t *testing.T, events <-chan []byte) ([]byte, bool) {
 // which no client could detect. Everything published while a reader is
 // behind must still arrive, in order.
 func TestASlowClientStillReceivesEveryChunkInOrder(t *testing.T) {
-	session := newTestSession(1 << 20)
+	session, _ := stateSession(t)
 	attachment := session.subscribe(Cursor{})
 	events, unsubscribe := attachment.Events, attachment.Unsubscribe
 	defer unsubscribe()
@@ -223,11 +226,9 @@ func TestASlowClientStillReceivesEveryChunkInOrder(t *testing.T) {
 // The read loop serves every client at once, so it must not be parked on
 // the slowest of them.
 func TestPublishingDoesNotWaitForAClientThatIsNotReading(t *testing.T) {
-	session := newTestSession(1 << 20)
+	session, _ := stateSession(t)
 	attachment := session.subscribe(Cursor{})
-	events, unsubscribe := attachment.Events, attachment.Unsubscribe
-	defer unsubscribe()
-	_ = events
+	defer attachment.Unsubscribe()
 
 	done := make(chan struct{})
 	go func() {
@@ -244,11 +245,12 @@ func TestPublishingDoesNotWaitForAClientThatIsNotReading(t *testing.T) {
 	}
 }
 
-// Past that point the client has lost more than the scrollback would hold,
+// Past that point the client has lost more than the replay log would hold,
 // so it is disconnected: the browser notices a closed socket and resumes,
 // where it could never notice missing bytes.
 func TestAClientThatFallsTooFarBehindIsDisconnected(t *testing.T) {
-	session := newTestSession(600)
+	session, _ := stateSession(t)
+	session.replayLimit = 600
 	attachment := session.subscribe(Cursor{})
 	events, unsubscribe := attachment.Events, attachment.Unsubscribe
 	defer unsubscribe()
@@ -279,7 +281,7 @@ func TestAClientThatFallsTooFarBehindIsDisconnected(t *testing.T) {
 }
 
 func TestUnsubscribingReleasesAPumpParkedOnAStalledClient(t *testing.T) {
-	session := newTestSession(1 << 20)
+	session, _ := stateSession(t)
 	attachment := session.subscribe(Cursor{})
 	events, unsubscribe := attachment.Events, attachment.Unsubscribe
 	session.publish([]byte("queued for a reader that never came"))
@@ -296,7 +298,7 @@ func TestUnsubscribingReleasesAPumpParkedOnAStalledClient(t *testing.T) {
 
 // A session that ends still owes its clients whatever the shell printed.
 func TestQueuedOutputIsDeliveredBeforeTheSessionCloses(t *testing.T) {
-	session := newTestSession(1 << 20)
+	session, _ := stateSession(t)
 	attachment := session.subscribe(Cursor{})
 	events, unsubscribe := attachment.Events, attachment.Unsubscribe
 	defer unsubscribe()
@@ -318,151 +320,69 @@ func TestQueuedOutputIsDeliveredBeforeTheSessionCloses(t *testing.T) {
 	}
 }
 
-func publishedSession(t *testing.T, limit int, chunks ...string) *ManagedSession {
-	t.Helper()
-	session := newTestSession(limit)
-	session.epoch = "epoch-1"
-	for _, chunk := range chunks {
-		session.publish([]byte(chunk))
+func TestReplayTrimmingPreservesOffsetsAndLiveOrdering(t *testing.T) {
+	session, _ := stateSession(t)
+	session.replayLimit = 2 * (StateFrameHeader + 8)
+	for _, text := range []string{"aaaaaaaa", "bbbbbbbb", "cccccccc"} {
+		session.publish([]byte(text))
 	}
-	return session
-}
-
-// A first attach has nothing to continue from, so it gets everything and is
-// told to start clean — exactly what every attach used to get.
-func TestAClientWithNoCursorGetsTheWholeScrollback(t *testing.T) {
-	session := publishedSession(t, 1<<20, "hello ", "world")
-	attachment := session.subscribe(Cursor{})
-	defer attachment.Unsubscribe()
-
-	if string(attachment.Replay) != "hello world" {
-		t.Fatalf("replay = %q, want the whole scrollback", attachment.Replay)
+	if session.published != 24 || session.stateBytes != session.replayLimit || len(session.stateEvents) != 2 {
+		t.Fatalf("offset=%d retained=%d events=%d", session.published, session.stateBytes, len(session.stateEvents))
 	}
-	if !attachment.Reset {
-		t.Fatal("a client starting from nothing was not told to reset")
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: session.epoch, Sequence: 1, Offset: 8}
+	a := session.subscribe(cursor)
+	defer a.Unsubscribe()
+	want := append(StateFrame(StateOutput, 2, 16, []byte("bbbbbbbb")), StateFrame(StateOutput, 3, 24, []byte("cccccccc"))...)
+	if a.Err != nil || a.Reset || a.Offset != 8 || a.Sequence != 1 || !bytes.Equal(a.Replay, want) {
+		t.Fatalf("wrong replay for oldest resumable cursor: %+v", a)
 	}
-	if attachment.Offset != 0 {
-		t.Fatalf("offset = %d, want 0 for a replay from the start", attachment.Offset)
+	// The caller can reuse its PTY buffer immediately. Neither a live event
+	// nor a later replay may alias that buffer or the attachment's copy.
+	buf := []byte("dddddddd")
+	session.publish(buf)
+	clear(buf)
+	clear(a.Replay)
+	frame := StateFrame(StateOutput, 4, 32, []byte("dddddddd"))
+	if !bytes.Equal(nextState(t, a), frame) {
+		t.Fatal("live output changed after PTY buffer reuse")
 	}
-	if attachment.Epoch != "epoch-1" {
-		t.Fatalf("epoch = %q", attachment.Epoch)
-	}
-}
-
-// The point of the exercise: a client that missed a little is sent a little.
-func TestAResumingClientIsSentOnlyWhatItMissed(t *testing.T) {
-	session := publishedSession(t, 1<<20, "already seen;", "missed this")
-	attachment := session.subscribe(Cursor{Epoch: "epoch-1", Offset: int64(len("already seen;"))})
-	defer attachment.Unsubscribe()
-
-	if string(attachment.Replay) != "missed this" {
-		t.Fatalf("replay = %q, want only the missed tail", attachment.Replay)
-	}
-	if attachment.Reset {
-		t.Fatal("a continuing client was told to throw away what it has")
-	}
-	if want := int64(len("already seen;")); attachment.Offset != want {
-		t.Fatalf("offset = %d, want %d", attachment.Offset, want)
+	cursor.Sequence, cursor.Offset = 2, 16
+	b := session.subscribe(cursor)
+	defer b.Unsubscribe()
+	if b.Reset || !bytes.Equal(b.Replay, append(want[StateFrameHeader+8:], frame...)) {
+		t.Fatal("retained replay changed after caller reused its buffers")
 	}
 }
 
-// The common case after a brief blip: nothing happened while it was away.
-func TestAClientThatMissedNothingIsSentNothing(t *testing.T) {
-	session := publishedSession(t, 1<<20, "all of it")
-	attachment := session.subscribe(Cursor{Epoch: "epoch-1", Offset: int64(len("all of it"))})
-	defer attachment.Unsubscribe()
-
-	if len(attachment.Replay) != 0 {
-		t.Fatalf("replay = %q, want nothing", attachment.Replay)
+func TestReplayCursorFallbackAndCurrentPosition(t *testing.T) {
+	s, _ := stateSession(t)
+	s.replayLimit = StateFrameHeader + 5
+	s.publish([]byte("first"))
+	s.publish([]byte("later"))
+	for _, cursor := range []Cursor{
+		{},
+		{Core: terminalcore.Compatibility, Epoch: "old", Sequence: 1, Offset: 5},
+		{Core: terminalcore.Compatibility, Epoch: s.epoch},
+		{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: 1, Offset: 6},
+		{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: 2, Offset: 9999},
+		{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: 3, Offset: 10},
+	} {
+		a := s.subscribe(cursor)
+		a.Unsubscribe()
+		if a.Err != nil || !a.Reset || len(a.Snapshot) == 0 || len(a.Replay) != 0 ||
+			a.Offset != 10 || a.Sequence != 2 || a.Epoch != s.epoch {
+			t.Fatalf("cursor %+v did not fall back to the current snapshot", cursor)
+		}
 	}
-	if attachment.Reset {
-		t.Fatal("a client that was already current was told to reset")
-	}
-}
-
-// A shell that died and was replaced produces a different stream, so the old
-// position means nothing in it.
-func TestACursorFromAnotherSessionIsRefused(t *testing.T) {
-	session := publishedSession(t, 1<<20, "fresh shell output")
-	attachment := session.subscribe(Cursor{Epoch: "a-previous-shell", Offset: 5})
-	defer attachment.Unsubscribe()
-
-	if !attachment.Reset || string(attachment.Replay) != "fresh shell output" {
-		t.Fatalf("stale epoch gave (reset=%v, replay=%q)", attachment.Reset, attachment.Replay)
-	}
-}
-
-// Once the missing span has been trimmed off the back of the ring, resuming
-// would leave a hole, so the client starts over instead.
-func TestACursorThatFellOffTheScrollbackIsRefused(t *testing.T) {
-	session := publishedSession(t, 16, "0123456789", "abcdefghij")
-	attachment := session.subscribe(Cursor{Epoch: "epoch-1", Offset: 2})
-	defer attachment.Unsubscribe()
-
-	if !attachment.Reset {
-		t.Fatal("a cursor older than the retained window was accepted")
-	}
-	// Offset still describes where the replay starts, so the client stays in
-	// step even after starting over.
-	if want := session.published - int64(len(attachment.Replay)); attachment.Offset != want {
-		t.Fatalf("offset = %d, want %d", attachment.Offset, want)
-	}
-}
-
-func TestAnImpossibleCursorIsRefused(t *testing.T) {
-	session := publishedSession(t, 1<<20, "short")
-	ahead := session.subscribe(Cursor{Epoch: "epoch-1", Offset: 9999})
-	defer ahead.Unsubscribe()
-	if !ahead.Reset {
-		t.Fatal("a cursor past everything published was accepted")
-	}
-}
-
-// Trimming the front of the scrollback must not move anyone's position.
-func TestPublishedOffsetsSurviveScrollbackTrimming(t *testing.T) {
-	session := publishedSession(t, 8, "aaaaaaaa", "bbbbbbbb", "cccccccc")
-	if session.published != 24 {
-		t.Fatalf("published = %d, want 24 regardless of trimming", session.published)
-	}
-	attachment := session.subscribe(Cursor{Epoch: "epoch-1", Offset: 16})
-	defer attachment.Unsubscribe()
-	if string(attachment.Replay) != "cccccccc" || attachment.Reset {
-		t.Fatalf("resume after trimming gave (reset=%v, replay=%q)", attachment.Reset, attachment.Replay)
-	}
-}
-
-func TestManagedSessionScrollbackReplayAndSubscribe(t *testing.T) {
-	session := &ManagedSession{
-		subscribers: map[*subscriber]struct{}{},
-		scrollback:  scrollbackBuffer{limit: 5},
-	}
-
-	session.publish([]byte("hello"))
-	session.publish([]byte(" world"))
-
-	attachment := session.subscribe(Cursor{})
-	replay, events, unsubscribe := attachment.Replay, attachment.Events, attachment.Unsubscribe
-	defer unsubscribe()
-
-	if string(replay) != "world" {
-		t.Fatalf("replay = %q, want %q", string(replay), "world")
-	}
-
-	session.publish([]byte("!"))
-	// Delivery is handed to the subscriber's pump, so the chunk arrives
-	// shortly rather than immediately.
-	chunk, open := receiveChunk(t, events)
-	if !open || string(chunk) != "!" {
-		t.Fatalf("event chunk = (%q, open=%v), want %q", chunk, open, "!")
+	current := s.subscribe(Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: 2, Offset: 10})
+	defer current.Unsubscribe()
+	if current.Err != nil || current.Reset || len(current.Replay)+len(current.Snapshot) != 0 {
+		t.Fatal("up-to-date client should receive neither replay nor snapshot")
 	}
 }
 
 func TestManagedSessionFinishClosesSubscribers(t *testing.T) {
-	session := &ManagedSession{
-		subscribers: map[*subscriber]struct{}{},
-		scrollback:  scrollbackBuffer{limit: defaultScrollbackLimit},
-	}
-
+	session, _ := stateSession(t)
 	attachment := session.subscribe(Cursor{})
 	events, unsubscribe := attachment.Events, attachment.Unsubscribe
 	defer unsubscribe()

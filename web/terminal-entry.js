@@ -276,9 +276,10 @@ class Terminal extends GhosttyTerminal {
   }
 
   predictionStatistics() {
-    const { mode, srtt, showing } = this.prediction;
+    const { mode, srtt, autoEchoMs, showing } = this.prediction;
     return {
       mode, latencyMs: srtt === null ? null : Math.round(srtt), showing,
+      autoEchoMs: autoEchoMs === null ? null : Math.round(autoEchoMs * 10) / 10,
       underlined: this.prediction.underlined(), breakdown: this.prediction.latencyBreakdown(),
     };
   }
@@ -411,6 +412,10 @@ class Terminal extends GhosttyTerminal {
     }
     if (scrolling || fadingScrollbar) this.requestRender();
     this.outputTiming?.painted();
+    if (this.onRecoveryPaint) {
+      this.onRecoveryPaint();
+      this.onRecoveryPaint = null;
+    }
     const cursor = this.wasmTerm.getCursor();
     if (cursor.y !== this.lastCursorY) {
       this.lastCursorY = cursor.y;
@@ -426,11 +431,18 @@ class Terminal extends GhosttyTerminal {
     this.writingWhileScrolled = readingHistory;
     try { super.write(data); }
     finally { this.writingWhileScrolled = false; }
-    this.syncWindowTitle();
-    this.syncWorkingDirectory();
-    this.syncPointerShape();
-    this.syncColors();
-    this.syncCursorStyle();
+    // Match browser_metadata_changes in attention_api.zig. A new or restored
+    // terminal needs a first sync even when every native revision is zero.
+    const core = this.wasmTerm, changes = core?.exports?.tessera_browser_metadata_changes;
+    const pending = !changes || this.titleRevision === null || this.workingDirectoryRevision === null
+      || this.colorRevision === null || this.programCursor === null ? 31
+      : changes(core.handle, this.titleRevision, this.workingDirectoryRevision,
+        this.pointerShapeID, this.colorRevision, this.colorReverse, this.programCursor);
+    if (pending & 1) this.syncWindowTitle();
+    if (pending & 2) this.syncWorkingDirectory();
+    if (pending & 4) this.syncPointerShape();
+    if (pending & 8) this.syncColors();
+    if (pending & 16) this.syncCursorStyle();
     if (readingHistory) {
       if (this.wasmTerm.isAlternateScreen?.()) this.scrollToBottom();
       else {
@@ -579,8 +591,8 @@ class Terminal extends GhosttyTerminal {
   // OSC 22: the pointer shape a program asked for over the terminal.
   syncPointerShape() {
     const b = this.wasmTerm, e = b?.exports;
-    const shape = e?.tessera_mouse_shape
-      ? terminalPointerShape(e.tessera_mouse_shape(b.handle)) : defaultTerminalPointerShape;
+    this.pointerShapeID = e?.tessera_mouse_shape?.(b.handle);
+    const shape = terminalPointerShape(this.pointerShapeID);
     if (shape === this.pointerShape) return;
     this.pointerShape = shape;
     this.applyPointerShape();
@@ -867,6 +879,7 @@ class Terminal extends GhosttyTerminal {
   processTerminalResponses() {
     const audioCore = this.wasmTerm;
     const audioExports = audioCore.exports;
+    if (audioExports.tessera_browser_has_responses?.(audioCore.handle) === 0) return;
     if (audioExports.tessera_audio_read) {
       this.audioReadBuffer ??= { exports: audioExports, ptr: audioExports.ghostty_wasm_alloc_u8_array(4096) };
       while (audioExports.tessera_audio_read(audioCore.handle, this.audioReadBuffer.ptr, 4096)) {}
@@ -1086,6 +1099,7 @@ class Terminal extends GhosttyTerminal {
   noteInteractiveInput() {
     // Let the next server echo paint promptly, even just after a capped frame.
     this.interactivePaintUntil = performance.now() + 150;
+    renderScheduler.wakePending(this);
   }
 
   renderingStatistics() {
@@ -1127,16 +1141,28 @@ class Terminal extends GhosttyTerminal {
 
   setRenderPaused(paused) {
     if (paused) {
+      if (this.renderer) this.renderer.tesseraPlainRows = null;
       this.renderer?.clearTesseraScrollCache?.();
       this.smoothScroll.cancel();
       this.resetPredictions();
     }
     this.renderPaused = paused;
     renderScheduler.setPaused(this, paused);
-    this.cursorBlink.setVisible(!paused && renderScheduler.enabled);
+    this.updateBlinkVisibility();
+  }
+
+  updateBlinkVisibility() {
+    const visible = !this.renderPaused && renderScheduler.enabled;
+    this.cursorBlink.setVisible(visible);
+    if (!visible && this.textBlink.timer !== null) {
+      this.textBlink.stop();
+      // On reveal, scan all rows before deciding whether to restart the timer.
+      this.fullRedrawPending = true;
+    }
   }
 
   dispose() {
+    if (this.renderer) this.renderer.tesseraPlainRows = null;
     this.renderer?.clearTesseraScrollCache?.();
     globalThis.clearTimeout(this.predictionTimer);
     globalThis.clearTimeout(this.searchTimer);
@@ -1189,7 +1215,7 @@ function setTerminalDocumentVisible(visible) {
       terminal.smoothScroll.cancel();
       terminal.renderer?.clearTesseraScrollCache?.();
     }
-    terminal.cursorBlink.setVisible(visible && !terminal.renderPaused);
+    terminal.updateBlinkVisibility();
   }
 }
 

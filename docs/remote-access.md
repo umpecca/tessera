@@ -13,6 +13,26 @@ context actions, and the window button opens the Deskbar. On Windows, allow
 inbound TCP ports 7331 and 7332 through Windows Firewall for the active network
 profile.
 
+## Test the connection to your server
+
+Open the command palette with **Ctrl+K** or **Cmd+K**, choose **Connection
+Speed Test...** (code **ST**) and select **Start Test**. This measures the
+path from this browser to the current Tessera server, including any VPN or
+reverse proxy. A full run can transfer up to 171 MiB of test data plus
+protocol overhead. On a metered connection, use **Cancel** to stop early.
+
+The test takes ten HTTP and ten WebSocket round trips. Jitter is the mean
+absolute difference between consecutive samples. A large gap between the
+two medians can help you investigate how a proxy handles interactive
+traffic. If WebSocket echo fails, the HTTP tests still run.
+
+Download and upload start at 64 KiB and grow toward a two-second sample
+or 64 MiB per transfer. The displayed Mbit/s uses the final transfer in
+each direction, timed by the browser. Other traffic and browser overhead
+can affect the result. **Copy Results** includes the server address,
+version, HTTP protocol when available, and completed measurements. Check
+the address before sharing it. Tessera keeps no server-side results history.
+
 ## Phone view
 
 On a phone (a touch screen under 600 points on its shorter side, held either

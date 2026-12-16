@@ -7,7 +7,7 @@ import (
 
 func TestProgressReachesPausedBrowsersLatestOnly(t *testing.T) {
 	s, _ := stateSession(t)
-	paused := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	paused := s.subscribe(Cursor{OutputPaused: true})
 	defer paused.Unsubscribe()
 	if s.CurrentProgress() != nil {
 		t.Fatal("progress before any report")

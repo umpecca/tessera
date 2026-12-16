@@ -24,11 +24,11 @@ func takeAudio(t *testing.T, a *Attachment) terminalaudio.Event {
 
 func TestAudioLiveSubscribersAreIndependentOfTextAndReplay(t *testing.T) {
 	s, pty := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	a := s.subscribe(Cursor{OutputPaused: true})
 	defer a.Unsubscribe()
-	b := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	b := s.subscribe(Cursor{OutputPaused: true})
 	defer b.Unsubscribe()
-	disabled := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	disabled := s.subscribe(Cursor{OutputPaused: true})
 	defer disabled.Unsubscribe()
 	a.EnableAudio(true)
 	b.EnableAudio(true)
@@ -47,7 +47,7 @@ func TestAudioLiveSubscribersAreIndependentOfTextAndReplay(t *testing.T) {
 	if _, ok := disabled.ReadAudio(); ok {
 		t.Fatal("audio was not opt-in")
 	}
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
 	s.publish([]byte(terminalaudio.Prefix + "query;nonce\a"))
 	if _, ok := terminalaudio.CapabilityReply([]byte(pty.String()), "nonce"); !ok {
 		t.Fatal("host did not answer capability query")
@@ -73,7 +73,7 @@ func TestAudioLiveSubscribersAreIndependentOfTextAndReplay(t *testing.T) {
 
 func TestAudioQueueOverflowResetsOnlyAudio(t *testing.T) {
 	s, _ := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	a := s.subscribe(Cursor{OutputPaused: true})
 	defer a.Unsubscribe()
 	a.EnableAudio(true)
 	for range 9 {

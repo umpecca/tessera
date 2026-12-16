@@ -145,13 +145,13 @@ func TestSameSocketClaimingAgainCancelsTheRelease(t *testing.T) {
 
 func TestWatchingAttachLeavesTheSizeAlone(t *testing.T) {
 	s, _ := stateSession(t)
-	watcher := s.join(Cursor{Protocol: StateProtocol, Watch: true}, 45, 30)
+	watcher := s.join(Cursor{Watch: true}, 45, 30)
 	defer watcher.Unsubscribe()
 	if got := sessionSize(s); got != [4]int{80, 24, 8, 16} {
 		t.Fatalf("watching attach resized to %v", got)
 	}
 	watcher.Unsubscribe()
-	user := s.join(Cursor{Protocol: StateProtocol}, 100, 30)
+	user := s.join(Cursor{}, 100, 30)
 	defer user.Unsubscribe()
 	if got := sessionSize(s); got[0] != 100 || got[1] != 30 {
 		t.Fatalf("first ordinary attach kept %v", got)

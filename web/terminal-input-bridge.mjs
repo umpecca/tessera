@@ -38,6 +38,7 @@ export function createTerminalInput(dependencies, platform = globalThis) {
   // An image goes to the host clipboard, then the program gets its paste key
   // and reads it from there; see clipboard-image.mjs.
   async function pasteImageIntoTerminal(rect, term, image) {
+    const socket = rect.terminal?.socket;
     dependencies.workspace().setWorkspaceStatus("saving", "Pasting image…");
     try {
       dependencies.clipboard().hostClipboardStatus = await writeHostClipboardImage(image);
@@ -45,6 +46,10 @@ export function createTerminalInput(dependencies, platform = globalThis) {
     } catch (error) {
       if (error.status?.session) dependencies.clipboard().hostClipboardStatus = error.status;
       dependencies.workspace().setWorkspaceStatus("error", "Image paste failed", error.message);
+      return;
+    }
+    if (!socket || rect.terminal?.socket !== socket || socket.readyState !== platform.WebSocket.OPEN || rect.terminal.probe) {
+      dependencies.workspace().setWorkspaceStatus("error", "Image paste interrupted");
       return;
     }
     for (const keys of terminalPasteKeys(term, { appleKeyboard: dependencies.interactions().appleKeyboardLayout })) {

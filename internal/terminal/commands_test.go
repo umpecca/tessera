@@ -9,7 +9,7 @@ func TestLongCommandsFinishingUnwatchedBecomeAlerts(t *testing.T) {
 	commandNoticeAfter = 80 * time.Millisecond
 	t.Cleanup(func() { commandNoticeAfter = 5 * time.Second })
 	s, _ := stateSession(t)
-	paused := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	paused := s.subscribe(Cursor{OutputPaused: true})
 	defer paused.Unsubscribe()
 
 	s.publish([]byte("\x1b]133;C;cmdline_url=make%20all\x1b\\building"))
@@ -35,7 +35,7 @@ func TestLongCommandsFinishingUnwatchedBecomeAlerts(t *testing.T) {
 	// Quick commands, cancelled prompts and commands finishing in a watched
 	// pane say nothing.
 	s.publish([]byte("\x1b]133;C\x1b\\\x1b]133;D;0\x1b\\\x1b]133;D;130\x1b\\"))
-	watcher := s.subscribe(Cursor{Protocol: StateProtocol})
+	watcher := s.subscribe(Cursor{})
 	defer watcher.Unsubscribe()
 	watcher.SetFocus(true)
 	s.publish([]byte("\x1b]133;C;cmdline_url=sleep%201\x1b\\"))

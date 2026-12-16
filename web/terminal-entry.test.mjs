@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { GhosttyTerminal as GhosttyBuffer } from "ghostty-web";
 import { TerminalCursorBlink } from "./terminal-cursor-blink.mjs";
 import { installTerminalSelection } from "./terminal-selection.mjs";
 import { plainRendererStatistics, setPlainRendererEnabled } from "./terminal-plain-renderer.mjs";
@@ -168,7 +169,7 @@ test("live output preserves history and pending gestures while explicit navigati
     dispose() {}
   }
   const Terminal = loadTerminalClass({ GhosttyTerminal, performance,
-    renderScheduler: { request() {}, noteOutput() {}, setPaused() {}, unregister() {} } });
+    renderScheduler: { wakePending(pane) { assert.equal(pane, term); }, request() {}, noteOutput() {}, setPaused() {}, unregister() {} } });
   const term = new Terminal();
   term.write(3); assert.equal(term.viewportY, 0, "the live view still follows output");
   term.scrollToLine(20); term.write(5);
@@ -374,6 +375,63 @@ test("a render ratio cap lowers Retina canvas resolution and can be removed", ()
   term.setRenderPixelRatioCap(0);
   term.renderScheduledFrame();
   assert.deepEqual(resized, [1, 2]);
+});
+
+test("hidden panes and documents suspend blinking text until a visible redraw", () => {
+  const scheduler = new TerminalRenderScheduler({ requestFrame: () => 1, cancelFrame() {} });
+  const source = readFileSync(new URL("./terminal-entry.js", import.meta.url), "utf8");
+  const setVisible = vm.runInNewContext(
+    source.slice(source.indexOf("function setTerminalDocumentVisible"), source.indexOf("\nexport {")) + "; setTerminalDocumentVisible",
+    { renderScheduler: scheduler });
+  class GhosttyTerminal {
+    constructor(options) { this.options = options; }
+    onScroll() {}
+    dispose() {}
+  }
+  const Terminal = loadTerminalClass({ GhosttyTerminal, renderScheduler: scheduler });
+  const term = new Terminal();
+  const timers = new Set();
+  term.textBlink.timers = {
+    setInterval(fn) { timers.add(fn); return fn; },
+    clearInterval(fn) { timers.delete(fn); },
+  };
+  let blinking = true;
+  term.isOpen = true;
+  term.lastCursorY = 0;
+  term.wasmTerm = { getCursor() { return { y: 0 }; } };
+  term.renderer = {
+    devicePixelRatio: 1,
+    render(_core, full) { this.tesseraBlinkSeen = full && blinking; },
+  };
+  term.startRenderLoop();
+  term.requestFullRedraw();
+  term.renderScheduledFrame();
+  assert.equal(timers.size, 1);
+  term.setRenderPaused(true);
+  assert.equal(timers.size, 0);
+  setVisible(false);
+  term.setRenderPaused(false);
+  assert.equal(timers.size, 0, "document is still hidden");
+  setVisible(true);
+  assert.equal(timers.size, 0, "wait for paint");
+  term.renderScheduledFrame();
+  assert.equal(timers.size, 1);
+  for (const tick of timers) tick();
+  assert.equal(term.textBlink.hidden, true);
+  setVisible(false);
+  setVisible(false);
+  assert.equal(timers.size, 0);
+  assert.equal(term.textBlink.hidden, false, "resume in the visible phase");
+  blinking = false;
+  setVisible(true);
+  term.renderScheduledFrame();
+  assert.equal(timers.size, 0, "text disappeared during the pause");
+  blinking = true;
+  term.requestFullRedraw();
+  term.renderScheduledFrame();
+  assert.equal(timers.size, 1);
+  term.dispose();
+  assert.equal(timers.size, 0);
 });
 
 test("terminal activation and visibility transfer real scheduler painting priority", () => {
@@ -884,9 +942,10 @@ test("real WASM clipboard draining reuses scratch space through reset, memory gr
   const clipboard = `\x1b]52;c;${Buffer.from("clipboard text ".repeat(800)).toString("base64")}\x07`;
   try {
     term.write(clipboard.slice(0, 100));
-    const scratch = term.clipboardReadBuffer;
-    assert.deepEqual(counts, [0], "incomplete clipboard sequences remain in the native parser");
+    assert.deepEqual(counts, [], "incomplete clipboard sequences need no drain");
+    assert.equal(term.clipboardReadBuffer, null);
     term.write(clipboard.slice(100));
+    const scratch = term.clipboardReadBuffer;
     assert.ok(counts.filter(count => count > 0).length >= 3, "a completed large sequence drains in several reads");
     assert.equal(counts.at(-1), 0);
     e.memory.grow(1);
@@ -1310,4 +1369,60 @@ test("real WASM Kitty keyboard encoding, from browser key events", async () => {
     term.keyEncoder && e.ghostty_key_encoder_free(term.keyEncoder.handle);
     e.ghostty_terminal_free(handle);
   }
+});
+
+test("real WASM ordinary writes skip drains and sync only changed browser metadata", async () => {
+  const bytes = readFileSync(new URL("../internal/terminalcore/ghostty-vt.wasm", import.meta.url));
+  const { instance } = await WebAssembly.instantiate(bytes, { env: { log() {} } });
+  const calls = [], events = [];
+  const exports = { ...instance.exports };
+  for (const [name, fn] of Object.entries(exports)) {
+    if (typeof fn === "function") exports[name] = (...args) => {
+      calls.push(name);
+      return fn(...args);
+    };
+  }
+  class GhosttyTerminal {
+    constructor(options) {
+      this.options = options;
+      this.titleChangeEmitter = { fire: title => events.push(title) };
+    }
+    onScroll() {}
+    write(data) { this.wasmTerm.write(data); this.processTerminalResponses(); }
+    dispose() { this.wasmTerm.free(); }
+  }
+  const Terminal = loadTerminalClass({ GhosttyTerminal,
+    renderScheduler: { noteOutput() {}, request() {}, unregister() {} } });
+  const term = new Terminal({ cursorBlinkEnabled: false });
+  term.wasmTerm = new GhosttyBuffer(exports, exports.memory, 80, 24);
+  term.inputBuffer.attach(term.wasmTerm);
+  term.renderer = { theme: { ...terminalColorTheme("dark") } };
+  term.onWorkingDirectoryChange(url => events.push(url));
+  try {
+    term.write("initial");
+    calls.length = 0;
+    term.write("ordinary");
+    assert.deepEqual(calls, ["ghostty_terminal_write", "tessera_browser_has_responses",
+      "tessera_browser_metadata_changes"]);
+    assert.equal(term.audioReadBuffer, null);
+    assert.equal(term.clipboardReadBuffer, null);
+    term.write("\x1b]0;bu");
+    assert.deepEqual(events, []);
+    term.write("ild\x07\x1b]7;file://host/work\x07");
+    assert.deepEqual(events, ["build", "file://host/work"]);
+    assert.ok(!calls.includes("tessera_color_revision"));
+    term.write("\x1b]22;pointer\x07\x1b[5 q\x1b[?5h");
+    assert.equal(term.pointerShape, "pointer");
+    assert.equal(term.renderer.cursorStyle, "bar");
+    assert.equal(term.colorReverse, true);
+    term.write("\x1b]11;#102030\x07");
+    assert.equal(term.renderer.theme.foreground, "#102030");
+    term.write("\x1b[6n");
+    assert.equal(exports.ghostty_terminal_has_response(term.wasmTerm.handle), 0);
+    assert.ok(calls.includes("ghostty_terminal_read_response"));
+    term.write("\x1b[?5l\x1b[0 q\x1b]22;text\x07");
+    assert.equal(term.colorReverse, false);
+    assert.equal(term.renderer.cursorStyle, "block");
+    assert.equal(term.pointerShape, "text");
+  } finally { term.dispose(); }
 });

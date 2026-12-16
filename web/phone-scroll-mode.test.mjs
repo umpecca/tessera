@@ -223,7 +223,7 @@ test("mobile Paste sends sanitized clipboard text as a paste without Enter, keys
   const pasted = [], notices = [], calls = [];
   const term = { paste: text => pasted.push(text), scrollToBottom: () => calls.push("bottom"), focus: () => assert.fail("Paste focused terminal"),
     input: () => assert.fail("Paste synthesized keys") };
-  const phone = createPhone({ desktop: () => ({ rectangles: [{ id: "a", kind: "terminal", terminal: { term } }] }),
+  const phone = createPhone({ desktop: () => ({ rectangles: [{ id: "a", kind: "terminal", terminal: { term, socket: { readyState: 1 } } }] }),
     clipboard: () => ({ readClipboardText: async options => { assert.deepEqual(options, { allowFocus: false }); return "one\ntwo\x1b[201~"; } }) });
   phone.phoneView = { active: true, openPaneID: "a", mode: "interaction", selecting: true,
     setSelecting: on => calls.push(["selecting", on]), input: { field: { value: "keep draft" }, showNotice: text => notices.push(text) } };
@@ -260,7 +260,7 @@ test("mobile Paste reports empty, denied and internal-fallback clipboards withou
       if (scenario === "scroll") assert.fail("Scroll mode read clipboard for paste");
       return scenario === "fallback" ? "last copy" : "";
     } };
-    const rect = { id: "a", kind: "terminal", terminal: { term: { paste: text => pasted.push(text) } } };
+    const rect = { id: "a", kind: "terminal", terminal: { socket: { readyState: 1 }, term: { paste: text => pasted.push(text) } } };
     const phone = createPhone({ desktop: () => ({ rectangles: [rect] }),
       clipboard: () => clipboard });
     phone.phoneView = { active: true, openPaneID: "a", mode: scenario === "scroll" ? "scroll" : "interaction", setSelecting() {}, input: { showNotice: text => notices.push(text) } };
@@ -463,4 +463,20 @@ test("mode layout changes hold the shell's size until actual interaction resumes
   assert.equal(phone.terminalWatchesSize(state), false);
   phone.phoneView.mode = "scroll";
   assert.equal(phone.terminalWatchesSize(state), true);
+});
+
+test("delayed Enter cannot cross a socket replacement", () => {
+  let finish;
+  const state = { socket: { readyState: 1 }, term: { scrollToBottom() {}, paste() {} } };
+  const rect = { id: "a", kind: "terminal", terminal: state };
+  const phone = createPhone({ desktop: () => ({ rectangles: [rect] }) }, {
+    WebSocket: { OPEN: 1 }, window: { setTimeout(callback) { finish = callback; } },
+  });
+  phone.phoneView = { active: true, openPaneID: "a" };
+  phone.sendPhoneKey = () => assert.fail("Enter crossed into a different connection");
+  assert.equal(phone.sendPhoneText("a", "input", { enter: true }), true);
+  state.socket = { readyState: 1 };
+  finish();
+  state.probe = { id: "4" };
+  assert.equal(phone.sendPhoneText("a", "draft", { enter: true }), false);
 });

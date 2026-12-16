@@ -183,7 +183,7 @@ export class SettingsDialog {
         this.section("Terminal", [rows.term()]),
         this.section("Performance", [
           rows.renderer(),
-          rows.toggle("Paint coalescing", "While terminal output is streaming, wait up to one frame for a 3 ms pause before painting so animation frames split across many writes are not drawn in pieces. Applies to this browser only.", state.terminalPaintCoalescing, actions.paintCoalescing),
+          rows.toggle("Paint coalescing", "Wait up to one frame for a 3 ms pause in streaming output to avoid drawing partial updates. Inactive terminals refresh streaming output at up to 30 fps, even side by side. Applies to this browser only.", state.terminalPaintCoalescing, actions.paintCoalescing),
           rows.toggle("Server output coalescing", "Ask the server to join terminal output that arrives within 2 ms (holding at most 8 ms) into one WebSocket message. Applies to this browser's connections only.", state.terminalOutputCoalescing, actions.outputCoalescing),
           rows.backlog(),
         ]),

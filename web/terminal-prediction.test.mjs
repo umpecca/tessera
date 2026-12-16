@@ -159,20 +159,43 @@ test("unpredictable input, wrap and unpredictable screens reset", () => {
   assert.equal(scrolled.prediction.predictions.length, 0);
 });
 
-test("Auto shows predictions only on a slow link, with hysteresis", () => {
+test("Auto starts above 12 ms and stays active until smoothed echo falls below 10 ms", () => {
   const { prediction, advance } = engine("auto");
   const s = screen();
-  const confirm = (ms) => { prediction.input("a", s); advance(ms); s.echo("a"); prediction.check(s); };
-  for (let i = 0; i < 5; i++) confirm(2);
+  function confirm(ms, expected) {
+    prediction.input("a", s);
+    advance(ms);
+    s.echo("a");
+    prediction.check(s);
+    assert.equal(prediction.isVisible(), expected);
+  }
+  // Each new echo moves the smoothed time one eighth toward the sample.
+  confirm(12, false);
+  confirm(20, true);  // 13 ms
+  confirm(5, true);   // 12 ms
+  confirm(4, true);   // 11 ms
+  confirm(3, true);   // 10 ms
+  confirm(2, false);  // 9 ms
+});
+
+test("Auto previews rapid typing on a moderate link only after a confirmed echo", () => {
+  const { prediction, advance } = engine("auto");
+  const s = screen();
+  typeEchoed(prediction, advance, s, "a", 15);
+  prediction.input("\r", s);
+  prediction.input("a", s);
+  assert.deepEqual(prediction.visible().cells, [], "a new line must confirm its own echo");
+  advance(15);
+  s.echo("a");
+  prediction.check(s);
   prediction.input("b", s);
-  assert.deepEqual(prediction.visible().cells, [], "LAN latency: nothing drawn");
-  prediction.reset();
-  for (let i = 0; i < 30; i++) confirm(60);
-  assert.equal(prediction.showing, true);
-  for (let i = 0; i < 3; i++) confirm(15);
-  assert.equal(prediction.showing, true, "between the thresholds the last state holds");
-  for (let i = 0; i < 40; i++) confirm(2);
-  assert.equal(prediction.showing, false);
+  prediction.input("c", s);
+  assert.deepEqual(prediction.visible().cells.map(cell => cell.char), ["b", "c"]);
+  s.echo("X");
+  prediction.check(s);
+  assert.deepEqual(prediction.visible().cells, []);
+  prediction.input("d", s);
+  assert.deepEqual(prediction.visible().cells, []);
 });
 
 test("Off tracks nothing", () => {
@@ -408,9 +431,10 @@ test("diagnostics say whether predictions are drawn and why", async () => {
   const { createSettings } = await import("./settings-view.mjs");
   const describe = createSettings({}).describeTypingPrediction;
   const marks = "underlined above 80 ms or after a wrong guess";
-  assert.equal(describe({ mode: "auto", latencyMs: null, showing: false, underlined: false }), `Auto, not drawing (no echo measured yet; draws above 20 ms, ${marks})`);
-  assert.equal(describe({ mode: "auto", latencyMs: 31, showing: true, underlined: false }), `Auto, drawing (echo 31 ms; draws above 20 ms, ${marks})`);
-  assert.equal(describe({ mode: "auto", latencyMs: 118, showing: true, underlined: true }), `Auto, drawing underlined (echo 118 ms; draws above 20 ms, ${marks})`);
+  assert.equal(describe({ mode: "auto", latencyMs: null, showing: false, underlined: false }), `Auto, not drawing (no echo measured yet; draws above 12 ms, ${marks})`);
+  assert.equal(describe({ mode: "auto", latencyMs: 31, showing: true, underlined: false }), `Auto, drawing (echo 31 ms; draws above 12 ms, ${marks})`);
+  assert.equal(describe({ mode: "auto", latencyMs: 31, autoEchoMs: 9.2, showing: false }), `Auto, not drawing (echo 31 ms, Auto estimate 9.2 ms; draws above 12 ms, ${marks})`);
+  assert.equal(describe({ mode: "auto", latencyMs: 118, showing: true, underlined: true }), `Auto, drawing underlined (echo 118 ms; draws above 12 ms, ${marks})`);
   assert.equal(describe({ mode: "always", latencyMs: 3, showing: false, underlined: false }), `Always, drawing (echo 3 ms; ${marks})`);
   assert.equal(describe({ mode: "off", latencyMs: null, showing: false }), "Off");
 });
@@ -509,4 +533,43 @@ test("guesses that were never drawn do not underline later ones", () => {
   assert.equal(auto.prediction.isVisible(), false);
   typeEchoed(auto.prediction, auto.advance, t, " ", 300);
   assert.equal(auto.prediction.glitches, 0);
+});
+
+test("Auto adapts to a sustained change within four confirmed echoes", () => {
+  const { prediction, advance } = engine("auto");
+  const s = screen();
+  const echo = (text, ms) => typeEchoed(prediction, advance, s, text, ms);
+  echo("a", 2);
+  echo("bcd", 15);
+  assert.equal(prediction.isVisible(), false);
+  echo("e", 15);
+  assert.equal(prediction.isVisible(), true);
+  echo("fghi", 100);
+  echo("jkl", 2);
+  assert.equal(prediction.isVisible(), true);
+  echo("m", 2);
+  assert.equal(prediction.isVisible(), false);
+  assert.ok(prediction.srtt > 12, "retain the longer estimate for timeout and diagnostics");
+  echo("n", 11);
+  assert.equal(prediction.isVisible(), false, "no bounce back on the old estimate");
+  prediction.input("\r", s);
+  prediction.input("p", s);
+  assert.deepEqual(prediction.visible().cells, []);
+});
+
+test("Auto ignores interrupted streaks and counts a batch of echoes only once", () => {
+  const { prediction, advance } = engine("auto");
+  const s = screen();
+  typeEchoed(prediction, advance, s, "a", 1);
+  for (const ch of "bcde") prediction.input(ch, s);
+  advance(13);
+  s.echo("bcde");
+  prediction.check(s);
+  typeEchoed(prediction, advance, s, "fg", 13);
+  assert.equal(prediction.isVisible(), false);
+  typeEchoed(prediction, advance, s, "h", 12);
+  typeEchoed(prediction, advance, s, "ijk", 13);
+  assert.equal(prediction.isVisible(), false);
+  typeEchoed(prediction, advance, s, "l", 13);
+  assert.equal(prediction.isVisible(), true);
 });

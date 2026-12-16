@@ -1,4 +1,5 @@
 import { browseLocalPortHelpCommand } from "./browser-pane.mjs";
+import { openSpeedTest } from "./speed-test.mjs";
 import { createPaletteIcon } from "./command-palette-icons.mjs";
 
 // Command construction, shortcut matching, ranking and presentation.
@@ -39,6 +40,7 @@ export function createPalette(dependencies, platform = globalThis) {
     paletteEntries: undefined,
     paletteSelection: undefined,
     paletteShortcutCodes: undefined,
+    speedTestDialog: undefined,
   };
 
   function toggleCommandPalette() {
@@ -211,6 +213,16 @@ export function createPalette(dependencies, platform = globalThis) {
       }
       commands.push({ id: "destroy-window", label: "Destroy Window", aliases: ["close", "close window"], hint: dockTarget.title, run: () => dependencies.geometry().destroyActivePane() });
     }
+    commands.push({
+      id: "speed-test", label: "Connection Speed Test...", hint: "server latency and throughput",
+      aliases: ["network", "ping", "bandwidth", "jitter"],
+      run: () => {
+        feature.speedTestDialog = openSpeedTest(platform, dependencies.clipboard(), dialog => {
+          feature.speedTestDialog = undefined;
+          dependencies.switcher().restorePaneFocusAfterOverlayDismiss(dialog);
+        });
+      },
+    });
     commands.push({ id: "local-https", label: "Local HTTPS...", hint: "server and iPad certificates", run: () => void dependencies.https().openLocalHTTPSModal() });
     commands.push({ id: "update-server", label: "Update Server", hint: "server", run: () => void dependencies.connectivity().runServerUpdate() });
     if (dependencies.navigation().authMode !== "off") {
@@ -462,6 +474,7 @@ export function createPalette(dependencies, platform = globalThis) {
       "deskbar-button-toggle": "HB",
       "settings": "S",
       "sessions": "TS",
+      "speed-test": "ST",
       "local-https": "LH",
       "update-server": "UP",
     };

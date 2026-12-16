@@ -522,7 +522,7 @@ test("wake recovery leaves hidden terminals connected without restarting their p
     wakeRecoveryID: 0, wakeRecoveryActive: false, wakeRecoveryHealthReady: false,
     wakeRecoveryTerminals: new Set(), wakeRecoveryStatusHideTimer: null,
     requestTerminalFit() { throw new Error("hidden wake must not fit or reconnect the terminal"); },
-    updateWakeRecoveryStatus() {}, checkServerConnection: async () => true,
+    workspacePersistence: { refreshIfClean() {} }, updateWakeRecoveryStatus() {}, checkServerConnection: async () => true,
   });
   await f.context.recoverAfterBrowserWake();
   assert.equal(f.sockets.length, 1);
@@ -737,4 +737,19 @@ test("a kept RDP window tells the host when it can't be seen: late for minimized
   view.session = { setShown: shown => sent.push(["other", shown]) };
   run();
   assert.deepEqual(sent, [false, true, false, true], "a wait doesn't outlast its session");
+});
+
+test("inactive side-by-side and partially covered terminals keep their attachment live", () => {
+  const f = fixture();
+  f.start();
+  const cover = { kind: "worksheet", x: 200, y: 20, width: 100, height: 100, zIndex: 2 };
+  f.context.rectangles.push(cover);
+  f.context.activeRect = cover;
+  for (const x of [200, 71, 70, 21, 200]) {
+    cover.x = x;
+    f.context.updateTerminalRenderState(f.rect);
+    assert.equal(f.state.term.renderPaused, false);
+    assert.equal(f.state.outputPaused, false);
+    assert.equal(f.sockets.length, 1);
+  }
 });

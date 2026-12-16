@@ -3,6 +3,18 @@
 export const outputQuietMilliseconds = 3;
 export const outputHoldMilliseconds = 16;
 const defaultTimeBudgetMilliseconds = 6;
+const inactivePaintInterval = 1000 / 30;
+// A write near the deadline can request the next refresh itself. Leave the
+// fallback timer closer to the deadline so busy streams rarely need it.
+const frameLeadMilliseconds = 14;
+const timerLeadMilliseconds = 3;
+
+function cappedOutput(terminal, entry, active, now) {
+  return entry.holdStartedAt !== null && terminal !== active && terminal.paintCoalescing
+    && now >= (terminal.interactivePaintUntil || 0)
+    && !terminal.fullRedrawPending && !terminal.onRecoveryPaint
+    && (!terminal.paintFPSLimit || terminal.paintFPSLimit > 30);
+}
 
 export class TerminalRenderScheduler {
   constructor(options = {}) {
@@ -14,6 +26,10 @@ export class TerminalRenderScheduler {
     this.paintOrder = new Set();
     this.pending = new Set();
     this.frameID = null;
+    this.timerID = null;
+    this.wakeAt = 0;
+    this.setTimer = options.setTimer || ((fn, ms) => setTimeout(fn, ms));
+    this.clearTimer = options.clearTimer || (id => clearTimeout(id));
     this.enabled = true;
     this.now = options.now || (() => performance.now());
     this.timeBudgetMilliseconds = options.timeBudgetMilliseconds ?? defaultTimeBudgetMilliseconds;
@@ -29,6 +45,7 @@ export class TerminalRenderScheduler {
       paused: false,
       render,
       nextPaint: null,
+      lastPaintAt: -Infinity,
       lastOutputAt: 0,
       holdStartedAt: null,
       metricsEnabled: false,
@@ -59,11 +76,15 @@ export class TerminalRenderScheduler {
 
   noteOutput(terminal) {
     const entry = this.entries.get(terminal);
-    if (entry && terminal.paintCoalescing) {
-      entry.lastOutputAt = this.now();
-      entry.holdStartedAt ??= entry.lastOutputAt;
-    }
-    this.request(terminal);
+    if (!entry || entry.paused) return;
+    if (!terminal.paintCoalescing) return this.request(terminal);
+    entry.lastOutputAt = this.now();
+    entry.holdStartedAt ??= entry.lastOutputAt;
+    if (this.timerID !== null && this.pending.has(terminal)
+      && cappedOutput(terminal, entry, this.activeTerminal, entry.lastOutputAt)
+      && entry.lastOutputAt < this.wakeAt) return;
+    this.pending.add(terminal);
+    this.scheduleFrame(true);
   }
 
   setContinuous(terminal, continuous) {
@@ -84,6 +105,11 @@ export class TerminalRenderScheduler {
     if (active && (!this.entries.has(terminal) || this.entries.get(terminal).paused)) return;
     this.activeTerminal = active ? terminal : null;
     this.backgroundFirst = false;
+    if (active) this.wakePending(terminal);
+  }
+
+  wakePending(terminal) {
+    if (this.timerID !== null && this.pending.has(terminal)) this.scheduleFrame();
   }
 
   setPaused(terminal, paused) {
@@ -96,6 +122,7 @@ export class TerminalRenderScheduler {
       return;
     }
     entry.paused = next;
+    entry.lastPaintAt = -Infinity;
     entry.nextPaint = null;
     this.pending.delete(terminal);
     if (next) {
@@ -113,6 +140,7 @@ export class TerminalRenderScheduler {
     }
     this.enabled = next;
     if (!next) {
+      this.cancelTimer();
       if (this.frameID !== null) {
         this.cancelFrame(this.frameID);
         this.frameID = null;
@@ -142,9 +170,41 @@ export class TerminalRenderScheduler {
     }
   }
 
-  scheduleFrame() {
+  cancelTimer() {
+    if (this.timerID === null) return;
+    this.clearTimer(this.timerID);
+    this.timerID = null;
+  }
+
+  backgroundDeadline(now) {
+    let deadline = Infinity;
+    for (const [terminal, entry] of this.entries) {
+      if (entry.paused) continue;
+      if (entry.continuous) return 0;
+      if (!this.pending.has(terminal)) continue;
+      if (!cappedOutput(terminal, entry, this.activeTerminal, now)) return 0;
+      deadline = Math.min(deadline, entry.lastPaintAt + inactivePaintInterval);
+    }
+    return deadline;
+  }
+
+  scheduleFrame(allowDelay = false) {
     if (!this.enabled || this.rendering || this.frameID !== null || !this.hasWork()) {
       return;
+    }
+    this.cancelTimer();
+    // Share one wakeup only when every pending pane is waiting on the cap.
+    if (allowDelay && this.pending.size && !this.pending.has(this.activeTerminal)) {
+      const now = this.now();
+      const deadline = this.backgroundDeadline(now);
+      this.wakeAt = deadline - frameLeadMilliseconds;
+      if (now < this.wakeAt) {
+        this.timerID = this.setTimer(() => {
+          this.timerID = null;
+          this.scheduleFrame();
+        }, deadline - now - timerLeadMilliseconds);
+        return;
+      }
     }
     this.frameID = this.requestFrame(timestamp => this.renderFrame(timestamp));
   }
@@ -187,6 +247,14 @@ export class TerminalRenderScheduler {
             this.pending.add(terminal);
             continue;
           }
+          // Coalesce busy background output without dropping a write or
+          // leaving stale regions on the canvas. Recheck visibility and
+          // priority every frame, even if no more output arrives.
+          if (cappedOutput(terminal, entry, active, now)
+            && timestamp + 1 < entry.lastPaintAt + inactivePaintInterval) {
+            this.pending.add(terminal);
+            continue;
+          }
           entry.holdStartedAt = null;
         }
         const cap = terminal.paintFPSLimit || 0;
@@ -208,6 +276,7 @@ export class TerminalRenderScheduler {
         } else {
           entry.nextPaint += interval;
         }
+        entry.lastPaintAt = timestamp;
         try { entry.render(); }
         finally {
           this.paintOrder.delete(terminal);
@@ -242,7 +311,7 @@ export class TerminalRenderScheduler {
         else if (paintedActive) this.backgroundFirst = [...this.pending].some(terminal => terminal !== active);
       }
       this.rendering = false;
-      this.scheduleFrame();
+      this.scheduleFrame(true);
     }
   }
 
@@ -278,9 +347,11 @@ export class TerminalRenderScheduler {
   }
 
   cancelFrameIfIdle() {
-    if (this.frameID === null || this.hasWork()) {
+    if (this.hasWork()) {
       return;
     }
+    this.cancelTimer();
+    if (this.frameID === null) return;
     this.cancelFrame(this.frameID);
     this.frameID = null;
   }

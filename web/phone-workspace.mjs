@@ -84,9 +84,14 @@ export function createPhone(dependencies, platform = globalThis) {
         if (dependencies.workspace().workspacePersistence.pending) await dependencies.workspace().saveWorkspace();
         if (dependencies.workspace().workspacePersistence.suspended) return false;
         const id = dependencies.navigation().workspaceID;
+        const persistence = dependencies.workspace().workspacePersistence;
+        const { generation, revision } = persistence;
         const workspace = await dependencies.workspace().fetchWorkspace(id);
+        if (generation !== persistence.generation || revision !== persistence.revision ||
+            persistence.needsRevalidation || persistence.suspended) return false;
         if (id !== dependencies.navigation().workspaceID || workspaceRevisionMatches(dependencies.workspace().workspacePersistence.revision, workspace.revision)) return true;
         if (dependencies.workspace().workspacePersistence.pending || dependencies.workspace().isLoadingWorkspace) return true;
+        if (persistence.adopt(workspace, true)) return true;
         const open = feature.phoneView.openPaneID;
         dependencies.workspace().loadWorkspace(workspace);
         if (open && dependencies.desktop().rectangles.some((rect) => rect.id === open)) feature.phoneView.open(open);
@@ -350,12 +355,20 @@ export function createPhone(dependencies, platform = globalThis) {
     }
   }
 
+  function phoneInputReady(rect, socket) {
+    if (socket && rect.terminal?.socket === socket && socket.readyState === platform.WebSocket.OPEN &&
+        !rect.terminal.probe && !platform.document?.hidden) return true;
+    feature.phoneView.input?.showNotice("Input paused · not sent");
+    return false;
+  }
+
   async function pastePhoneClipboard(paneID) {
     const view = feature.phoneView;
     if (!view?.active || view.openPaneID !== paneID || view.mode === "scroll") return false;
     const rect = dependencies.desktop().rectangles.find(candidate => candidate.id === paneID);
     const term = rect?.kind === "terminal" ? rect.terminal?.term : null;
     if (!term) return false;
+    const socket = rect.terminal.socket;
     const request = {};
     feature.phoneClipboardPaste = request;
     const current = () => feature.phoneClipboardPaste === request && view.active && view.openPaneID === paneID
@@ -370,6 +383,7 @@ export function createPhone(dependencies, platform = globalThis) {
         view.input?.showNotice(clipboard.clipboardReadFellBack ? "Clipboard unavailable. Copy text in Tessera first, or paste using the compose field." : "No text on the clipboard.");
         return false;
       }
+      if (!phoneInputReady(rect, socket)) return false;
       view.setSelecting(false);
       term.scrollToBottom?.();
       term.paste(text); // Bracketed paste when requested; never append Enter.
@@ -409,11 +423,17 @@ export function createPhone(dependencies, platform = globalThis) {
   function sendPhoneText(paneID, text, { enter }) {
     const rect = dependencies.desktop().rectangles.find((candidate) => candidate.id === paneID);
     const term = rect?.kind === "terminal" ? rect.terminal?.term : null;
-    if (!term) return;
+    const socket = rect?.terminal?.socket;
+    if (!term || !phoneInputReady(rect, socket)) return false;
     term.scrollToBottom();
     const pasted = terminalPasteText(text);
     if (pasted) term.paste(pasted);
-    if (enter) platform.window.setTimeout(() => feature.sendPhoneKey(paneID, { key: "Enter", code: "Enter" }), pasted ? 40 : 0);
+    if (enter) platform.window.setTimeout(() => {
+      if (feature.phoneView.openPaneID !== paneID || rect.terminal?.term !== term ||
+          !dependencies.desktop().rectangles.includes(rect) || !phoneInputReady(rect, socket)) return;
+      feature.sendPhoneKey(paneID, { key: "Enter", code: "Enter" });
+    }, pasted ? 40 : 0);
+    return true;
   }
 
   // A key from the phone's key row reaches the terminal as a key event, so it
@@ -450,6 +470,7 @@ export function createPhone(dependencies, platform = globalThis) {
     const rect = dependencies.desktop().rectangles.find((candidate) => candidate.id === paneID);
     const term = rect?.kind === "terminal" ? rect.terminal?.term : null;
     if (!term) throw new Error("the terminal is gone");
+    const socket = rect.terminal.socket;
     try {
       dependencies.clipboard().hostClipboardStatus = await writeHostClipboardImage(file);
       dependencies.clipboard().hostClipboardStatusFailed = false;
@@ -457,6 +478,7 @@ export function createPhone(dependencies, platform = globalThis) {
       if (error.status?.session) dependencies.clipboard().hostClipboardStatus = error.status;
       throw error;
     }
+    if (feature.phoneView.openPaneID !== paneID || !phoneInputReady(rect, socket)) throw new Error("terminal connection changed");
     for (const keys of terminalPasteKeys(term, { appleKeyboard: dependencies.interactions().appleKeyboardLayout })) dependencies.terminal().sendTerminalKeys(rect, keys);
   }
 
@@ -534,7 +556,7 @@ export function createPhone(dependencies, platform = globalThis) {
       scrollPage: (paneID, direction) => feature.scrollPhoneTerminalPage(paneID, direction),
       onInterrupt: (paneID) => {
         const rect = dependencies.desktop().rectangles.find((candidate) => candidate.id === paneID);
-        if (rect?.kind === "terminal") dependencies.terminal().sendTerminalInput(rect.terminal?.socket, "\x03");
+        if (rect?.kind === "terminal") dependencies.terminal().sendTerminalKeys(rect, "\x03");
       },
       onRename: async (paneID) => {
         if (!await feature.refreshPhoneWorkspace()) return;

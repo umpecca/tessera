@@ -8,7 +8,7 @@ import (
 
 func TestStreamsAreLiveAndExcludedFromHistory(t *testing.T) {
 	s, _ := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	a := s.subscribe(Cursor{OutputPaused: true})
 	defer a.Unsubscribe()
 	a.EnableAudio(true)
 	start := terminalaudio.Event{Action: "stream-start", ID: "music", Token: "first", Channels: 2, BufferMS: 100, PreSkip: 312}
@@ -20,7 +20,7 @@ func TestStreamsAreLiveAndExcludedFromHistory(t *testing.T) {
 	if takeAudio(t, a).Action != "stream-data" {
 		t.Fatal("missing packets")
 	}
-	if s.published != 0 || s.sequence != 0 || s.scrollback.size != 0 {
+	if s.published != 0 || s.sequence != 0 || s.stateBytes != 0 {
 		t.Fatal("audio entered terminal history")
 	}
 	snapshot, err := s.core.Snapshot()
@@ -30,7 +30,7 @@ func TestStreamsAreLiveAndExcludedFromHistory(t *testing.T) {
 	if strings.Contains(string(snapshot), "tessera-audio") {
 		t.Fatal("audio entered snapshot")
 	}
-	b := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	b := s.subscribe(Cursor{OutputPaused: true})
 	defer b.Unsubscribe()
 	b.EnableAudio(true)
 	join := takeAudio(t, b)
@@ -40,12 +40,13 @@ func TestStreamsAreLiveAndExcludedFromHistory(t *testing.T) {
 	if _, ok := b.ReadAudio(); ok {
 		t.Fatal("packets replayed")
 	}
-	s.publish(terminalaudio.StreamSequence(terminalaudio.Event{Action: "stream-data", ID: "music", Token: "first", Sequence: 1, Data: "AgD8AA=="}))
+	// A single PTY read can contain text on both sides of a live packet.
+	packet := terminalaudio.StreamSequence(terminalaudio.Event{Action: "stream-data", ID: "music", Token: "first", Sequence: 1, Data: "AgD8AA=="})
+	s.publish(append(append([]byte("te"), packet...), "xt"...))
 	if takeAudio(t, a).Sequence != 1 || takeAudio(t, b).Sequence != 1 {
 		t.Fatal("independent listeners missed live packet")
 	}
-	s.publish([]byte("text"))
-	if string(s.scrollback.replay()) != "text" {
+	if s.published != 4 || len(s.stateEvents) != 1 || string(s.stateEvents[0].data[StateFrameHeader:]) != "text" {
 		t.Fatal("ordinary output changed")
 	}
 	// Replacement generations ignore delayed packets/aborts from their predecessor.
@@ -68,7 +69,7 @@ func TestStreamsAreLiveAndExcludedFromHistory(t *testing.T) {
 
 func TestStreamOverflowResetsAndCanJoinFuturePackets(t *testing.T) {
 	s, _ := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	a := s.subscribe(Cursor{OutputPaused: true})
 	defer a.Unsubscribe()
 	a.EnableAudio(true)
 	s.publish(terminalaudio.StreamSequence(terminalaudio.Event{Action: "stream-start", ID: "a", Token: "b", Channels: 2, BufferMS: 500}))

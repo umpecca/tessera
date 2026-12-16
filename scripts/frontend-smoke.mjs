@@ -27,7 +27,7 @@ try {
     const timeout = setTimeout(() => reject(new Error(`Server startup timed out: ${log}`)), 15000);
     const consume = bytes => {
       log += bytes;
-      const match = log.match(/Tessera listening at (http:\/\/127\.0\.0\.1:\d+)/);
+      const match = log.match(/(?:Tessera listening at |HTTP:\s+)(http:\/\/127\.0\.0\.1:\d+)/);
       if (match) { clearTimeout(timeout); resolve(match[1]); }
     };
     server.stdout.on("data", consume); server.stderr.on("data", consume);
@@ -51,7 +51,7 @@ try {
   workspace.activePaneId = "smoke-terminal";
   await api(workspacePath, { body: workspace });
   const settings = await api("/api/users/default/settings");
-  await api("/api/users/default/settings", { body: { ...settings, terminalShellIntegrationOff: true } });
+  await api("/api/users/default/settings", { body: { ...settings, interfaceFontSize: 12, terminalShellIntegrationOff: true } });
 
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -107,6 +107,25 @@ try {
     await page.mouse.move(tab.x + 65, tab.y + tab.height / 2); await page.mouse.down();
     await page.mouse.move(tab.x + 65 + dx, tab.y + tab.height / 2 + dy, { steps: 5 }); await page.mouse.up();
   }
+  // Opening a terminal on another device and putting it away is read-only.
+  // A desktop edit immediately afterwards must not hit a stale revision.
+  const viewer = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const viewerWrites = [];
+  viewer.on("request", request => {
+    if (request.method() === "PUT" && new URL(request.url()).pathname === workspacePath) viewerWrites.push(request.url());
+  });
+  await viewer.goto(base + "/m");
+  await viewer.locator('.phone-card[data-pane-id="smoke-terminal"] .phone-card-open').click();
+  await viewer.locator(`${pane} canvas`).first().waitFor();
+  await viewer.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await viewer.waitForTimeout(400);
+  assert.deepEqual(viewerWrites, []);
+  await viewer.close();
+  console.log("PASS: viewing and backgrounding a phone terminal did not save the workspace");
+
   const movedResponse = page.waitForResponse(isSave);
   await drag(page, 90, 45); assert.equal((await movedResponse).status(), 200);
   const moved = await api(workspacePath);

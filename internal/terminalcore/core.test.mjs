@@ -1448,6 +1448,26 @@ test("images follow scrollback and stay separate on alternate screen", async () 
   } finally { t.dispose(); }
 });
 
+test("full-history snapshot export grows WASM memory by at most one allocation class", async () => {
+  const t = await terminal(80, 30);
+  try {
+    const lines = "build example package output\r\n".repeat(128);
+    for (let batch = 0; batch < 80; batch++) t.write(lines);
+    assert.equal(t.e.ghostty_terminal_get_scrollback_length(t.handle), 10000);
+    const before = t.e.memory.buffer.byteLength;
+    const snapshot = t.snapshot();
+    const after = t.e.memory.buffer.byteLength;
+    // Zig's WASM allocator rounds large requests up to a power of two.
+    // Growing the writer incrementally used to retain all smaller classes too.
+    assert.ok(after - before <= 2 * snapshot.length, `grew by ${after - before} for ${snapshot.length} bytes`);
+    t.e.tessera_sixel_snapshot_release(t.handle);
+    assert.deepEqual(t.snapshot(), snapshot);
+    assert.equal(t.e.memory.buffer.byteLength, after);
+    t.restore(snapshot);
+    assert.equal(t.e.ghostty_terminal_get_scrollback_length(t.handle), 10000);
+  } finally { t.dispose(); }
+});
+
 test("snapshots preserve both screens, styled text, image cells and continuation", async () => {
   const a = await terminal();
   const b = await terminal();
@@ -1480,5 +1500,33 @@ test("snapshots resume partial Sixel, UTF-8, CSI and OSC sequences", async () =>
         assert.deepEqual(b.cursor(), a.cursor());
       } finally { a.dispose(); b.dispose(); }
     }
+  }
+});
+
+test("browser response check sees each complete queue without consuming it", async () => {
+  const t = await terminal();
+  const { e, handle } = t;
+  const ptr = e.ghostty_wasm_alloc_u8_array(4096);
+  try {
+    for (const [sequence, read] of [
+      ["\x1b[6n", e.ghostty_terminal_read_response],
+      ["\x1b]52;c;aGk=\x07", e.tessera_sixel_clipboard_read],
+      ["\x1b]777;tessera-audio;1;query;test\x07", e.tessera_audio_read],
+      ["\x1b]777;tessera-file;1;upload;id;e30=\x07", e.tessera_file_read],
+      ["\x1b]777;notify;Build;Done\x07", e.tessera_notification_read],
+    ]) {
+      t.write(sequence.slice(0, -1));
+      assert.equal(e.tessera_browser_has_responses(handle), 0, sequence);
+      t.write(sequence.slice(-1));
+      assert.equal(e.tessera_browser_has_responses(handle), 1, sequence);
+      assert.equal(read(handle, ptr, 1), 1);
+      t.write("ordinary");
+      assert.equal(e.tessera_browser_has_responses(handle), 1, "partial drain");
+      assert.ok(read(handle, ptr, 4096) > 0);
+      assert.equal(e.tessera_browser_has_responses(handle), 0, "drained");
+    }
+  } finally {
+    e.ghostty_wasm_free_u8_array(ptr, 4096);
+    t.dispose();
   }
 });

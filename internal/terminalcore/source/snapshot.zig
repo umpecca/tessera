@@ -4,18 +4,30 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 pub const Writer = struct {
-    alloc: Allocator,
-    data: std.ArrayList(u8) = .{},
-    pub fn deinit(self: *Writer) void { self.data.deinit(self.alloc); }
+    // A null destination measures the same encoding without copying page
+    // or image bytes. The second pass fills one exact-sized allocation.
+    destination: ?[]u8 = null,
+    len: usize = 0,
+
+    fn reserve(self: *Writer, n: usize) Allocator.Error!?[]u8 {
+        const start = self.len;
+        self.len = std.math.add(usize, start, n) catch return error.OutOfMemory;
+        const dest = self.destination orelse return null;
+        if (self.len > dest.len) return error.OutOfMemory;
+        return dest[start..self.len];
+    }
+
     pub fn value(self: *Writer, v: anytype) Allocator.Error!void {
         const T = @TypeOf(v);
         switch (@typeInfo(T)) {
             .void => {},
-            .bool => try self.data.append(self.alloc, @intFromBool(v)),
+            .bool => try self.value(@intFromBool(v)),
             .int => |i| {
                 const U = std.meta.Int(.unsigned, i.bits);
                 const bits: U = @bitCast(v);
-                inline for (0..(i.bits + 7) / 8) |n| try self.data.append(self.alloc, @truncate(@as(u64, bits >> (n * 8))));
+                const size = (i.bits + 7) / 8;
+                const dest = try self.reserve(size) orelse return;
+                inline for (0..size) |n| dest[n] = @truncate(@as(u64, bits >> (n * 8)));
             },
             .@"enum" => try self.value(@intFromEnum(v)),
             .array => for (v) |item| try self.value(item),
@@ -35,7 +47,9 @@ pub const Writer = struct {
             .pointer => |p| {
                 if (p.size != .slice) @compileError("snapshot must not contain pointers: " ++ @typeName(T));
                 try self.value(@as(u32, @intCast(v.len)));
-                if (p.child == u8) try self.data.appendSlice(self.alloc, v) else for (v) |item| try self.value(item);
+                if (p.child == u8) {
+                    if (try self.reserve(v.len)) |dest| @memcpy(dest, v);
+                } else for (v) |item| try self.value(item);
             },
             else => @compileError("unsupported snapshot type: " ++ @typeName(T)),
         }

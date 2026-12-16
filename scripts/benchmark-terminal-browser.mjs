@@ -27,6 +27,7 @@ if (!Number.isInteger(repeats) || repeats < 1) throw new Error("--repeats must b
 if (group && !["paint", "images", "parse", "load", "memory", "scroll"].includes(group)) throw new Error("Unknown benchmark group");
 await mkdir(output, { recursive: true });
 const paths = new Map([
+  ["/web/terminal-visibility.mjs", "web/terminal-visibility.mjs"],
   ["/", "scripts/terminal-benchmark/browser.html"], ["/benchmark.mjs", "scripts/terminal-benchmark/browser.mjs"],
   ["/web/vendor/terminal.js", "web/vendor/terminal.js"], ["/web/terminal-write-scheduler.mjs", "web/terminal-write-scheduler.mjs"],
   ["/web/terminal-colors.mjs", "web/terminal-colors.mjs"], ["/assets/JetBrainsMono-Variable.ttf", "web/assets/JetBrainsMono-Variable.ttf"],
@@ -59,6 +60,7 @@ const paints = [
   { group: "paint", cols: 160, rows: 60, experimental: true, ratio: 1.25, fontSize: 15, scenario: "image-unicode" },
 ];
 const loads = [
+  { group: "load", panes: 4, MiBPerSecond: 2, scenario: "overlap" },
   { group: "load", panes: 1, MiBPerSecond: .5 }, { group: "load", panes: 4, MiBPerSecond: 2 },
   { group: "load", panes: 8, MiBPerSecond: 2 }, { group: "load", panes: 8, MiBPerSecond: 8 },
   { group: "load", panes: 4, MiBPerSecond: 2, cols: 160, rows: 60 },

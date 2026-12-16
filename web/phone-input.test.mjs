@@ -418,3 +418,11 @@ test("the hide key puts the keyboard away from whatever has it, and stops typing
   assert.equal(input.direct, false);
   assert.equal(input.compose.hidden, false, "the compose field is back");
 });
+
+test("a refused send retains the compose draft", () => {
+  const { input } = setup({ sendText: () => false });
+  input.attach("a");
+  input.field.value = "unsent";
+  input.send({ enter: true });
+  assert.equal(input.field.value, "unsent");
+});

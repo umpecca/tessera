@@ -24,7 +24,7 @@ import (
 func TestTerminalResumeCursorReadsDeliveryOptions(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/terminal?protocol=2&core=test&resumeEpoch=shell&resumeSequence=7&resumeOffset=12&outputPaused=1&snapshotIfChanged=1&catchUpReplay=1", nil)
 	cursor := terminalResumeCursor(r)
-	if cursor.Protocol != terminal.StateProtocol || cursor.Core != "test" || cursor.Epoch != "shell" || cursor.Sequence != 7 || cursor.Offset != 12 || !cursor.OutputPaused || !cursor.SnapshotIfChanged || !cursor.CatchUpReplay {
+	if cursor.Core != "test" || cursor.Epoch != "shell" || cursor.Sequence != 7 || cursor.Offset != 12 || !cursor.OutputPaused || !cursor.SnapshotIfChanged || !cursor.CatchUpReplay {
 		t.Fatalf("cursor: %+v", cursor)
 	}
 	defaultCursor := terminalResumeCursor(httptest.NewRequest(http.MethodGet, "/api/terminal?protocol=2", nil))
@@ -93,7 +93,7 @@ func readTerminalAttachment(t *testing.T, events <-chan terminalSocketEvent) ter
 	t.Helper()
 	event := nextTerminalSocketEvent(t, events)
 	var message terminalAttachMessage
-	if event.err != nil || event.kind != websocket.TextMessage || json.Unmarshal(event.data, &message) != nil || message.Type != "attach" {
+	if event.err != nil || event.kind != websocket.TextMessage || json.Unmarshal(event.data, &message) != nil || message.Type != "attach" || message.Protocol != terminal.StateProtocol {
 		t.Fatalf("attachment missing: kind=%d data=%q err=%v", event.kind, event.data, event.err)
 	}
 	var snapshot []byte
@@ -195,6 +195,14 @@ func TestHiddenTerminalWebSocketStopsOutputAndKeepsExitLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireTerminalPauseAck(t, hiddenEvents)
+	if err := hidden.WriteJSON(terminalClientMessage{Type: "ping", ID: "wake"}); err != nil {
+		t.Fatal(err)
+	}
+	pingEvent := nextTerminalSocketEvent(t, hiddenEvents)
+	var pong terminalClientMessage
+	if pingEvent.err != nil || pingEvent.kind != websocket.TextMessage || json.Unmarshal(pingEvent.data, &pong) != nil || pong.Type != "pong" || pong.ID != "wake" {
+		t.Fatalf("missing wake acknowledgement: %q, %v", pingEvent.data, pingEvent.err)
+	}
 	visible, visibleEvents := terminalTestSocket(t, server.URL, query)
 	initial := readTerminalAttachment(t, visibleEvents)
 	if err := hidden.WriteMessage(websocket.BinaryMessage, []byte(command)); err != nil {
@@ -443,7 +451,7 @@ func TestSmallHiddenGapReplaysOverRealTerminalWebSocket(t *testing.T) {
 		"&resumeSequence=" + strconv.FormatUint(pausedSequence, 10) + "&resumeOffset=" + strconv.FormatInt(pausedOffset, 10)
 	revealed, revealedEvents := terminalTestSocket(t, server.URL, resumeQuery)
 	resumed := readTerminalAttachment(t, revealedEvents)
-	if resumed.Reset || resumed.SnapshotBytes != 0 || resumed.Sequence != pausedSequence || resumed.Offset != pausedOffset || resumed.Epoch != initial.Epoch {
+	if resumed.ReplayBytes <= 0 || resumed.Reset || resumed.SnapshotBytes != 0 || resumed.Sequence != pausedSequence || resumed.Offset != pausedOffset || resumed.Epoch != initial.Epoch {
 		t.Fatalf("small gap imported a snapshot or changed its cursor: %+v", resumed)
 	}
 	sequence, offset, output = resumed.Sequence, resumed.Offset, nil

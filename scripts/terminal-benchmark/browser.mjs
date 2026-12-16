@@ -289,6 +289,22 @@ async function runLoad(options) {
       fixtures.push(fixture); stats.push(state);
     }
     fixtures[0].box.style.zIndex = "10";
+    if (options.scenario === "overlap") {
+      // A staircase of windows with one third of each background pane visible.
+      const { terminalIsHalfCovered } = await import("/web/terminal-visibility.mjs");
+      const panes = fixtures.map(({ box, term }, index) => {
+        const zIndex = index || fixtures.length;
+        const { width, height } = term.renderer.canvas.getBoundingClientRect();
+        const x = (zIndex - 1) * width / 3;
+        box.style.left = x + "px";
+        box.style.zIndex = String(zIndex);
+        return { x, y: 0, width, height, zIndex };
+      });
+      fixtures.forEach(({ term }, index) => {
+        term.halfCovered = terminalIsHalfCovered(panes[index], panes);
+        if (term.halfCovered !== (index !== 0)) throw new Error("Unexpected terminal overlap");
+      });
+    }
     await wait(700);
     const data = parsePayload("build"), background = options.panes > 1 ? fixtures.slice(1) : fixtures;
     const delivered = background.map(() => 0);

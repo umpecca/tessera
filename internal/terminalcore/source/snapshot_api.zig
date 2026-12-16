@@ -115,11 +115,20 @@ fn saveState(w: *TerminalWrapper, out: *snapshot.Writer) !void {
 pub fn sixel_snapshot_export(ptr: ?*anyopaque) callconv(.c) u32 {
     const w: *TerminalWrapper = @ptrCast(@alignCast(ptr orelse return 0));
     sixel_snapshot_release(ptr);
-    var out: snapshot.Writer = .{ .alloc = w.alloc };
-    defer out.deinit();
-    saveState(w, &out) catch return 0;
-    w.alloc.free(w.snapshot_data);
-    w.snapshot_data = out.data.toOwnedSlice(w.alloc) catch return 0;
+    // Growing an ArrayList leaves the WASM instance at its high-water mark
+    // even after release. Measure and write while the core is held exclusively.
+    var measure: snapshot.Writer = .{};
+    saveState(w, &measure) catch return 0;
+    w.snapshot_data = w.alloc.alloc(u8, measure.len) catch return 0;
+    var out: snapshot.Writer = .{ .destination = w.snapshot_data };
+    saveState(w, &out) catch {
+        sixel_snapshot_release(ptr);
+        return 0;
+    };
+    if (out.len != measure.len) {
+        sixel_snapshot_release(ptr);
+        return 0;
+    }
     return @intCast(w.snapshot_data.len);
 }
 pub fn sixel_snapshot_release(ptr: ?*anyopaque) callconv(.c) void {

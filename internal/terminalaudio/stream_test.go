@@ -93,3 +93,46 @@ func TestCancelledStreamFollowedByNewOSC(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamFilterBorrowsUnchangedText(t *testing.T) {
+	var f StreamFilter
+	input := make([]byte, 0, 8192)
+	input = append(input, "\x1b[32mbuild 界\x1b[0m\r\n"...)
+	parts := f.Feed(input)
+	if len(parts) != 1 || !bytes.Equal(parts[0].Text, input) {
+		t.Fatalf("unexpected output: %+v", parts)
+	}
+	if &parts[0].Text[0] != &input[0] || cap(parts[0].Text) != len(input) {
+		t.Fatal("expected a borrowed slice capped at the end of the read")
+	}
+}
+
+func TestStreamFilterReusedReadBuffer(t *testing.T) {
+	event := Event{Action: "stream-start", ID: "music", Token: "generation", Channels: 2, BufferMS: 500}
+	before := "界\x1b_Gdata\x1b\\\x1b" + Prefix + "query;test\a"
+	after := "\x1b[0m🚀"
+	input := before + StreamPrefix + "invalid\aok" + string(StreamSequence(event)) + StreamPrefix + "cancel\x18" + after
+	for size := 1; size <= len(input); size++ {
+		var f StreamFilter
+		buf := make([]byte, size)
+		var got strings.Builder
+		for rest := input; len(rest) > 0; {
+			n := copy(buf, rest)
+			parts := f.Feed(buf[:n])
+			if string(buf[:n]) != rest[:n] {
+				t.Fatalf("read size %d: filter modified input", size)
+			}
+			for _, part := range parts {
+				got.Write(part.Text)
+				if part.Audio != nil {
+					got.WriteString("<" + part.Audio.Action + ":" + part.Audio.ID + ">")
+				}
+			}
+			clear(buf)
+			rest = rest[n:]
+		}
+		if got.String() != before+"ok<stream-start:music>\x18"+after {
+			t.Fatalf("read size %d: %q", size, got.String())
+		}
+	}
+}

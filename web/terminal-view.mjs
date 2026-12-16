@@ -125,6 +125,7 @@ export function createTerminal(dependencies, platform = globalThis) {
       if (terminalState.socket?.readyState === platform.WebSocket.OPEN) {
         terminalState.socket.send(JSON.stringify({ type: "pause-output" }));
       }
+      if (terminalState.probe) feature.terminalConnections.cancelProbe(terminalState);
       const replica = terminalState.replica;
       replica.disconnect();
       if (terminalState.reconnectTimer !== null) {
@@ -141,8 +142,9 @@ export function createTerminal(dependencies, platform = globalThis) {
     const oldSocket = terminalState.socket;
     terminalState.reconnectAttempts = 0;
     feature.connectTerminalSocket(rect);
+    terminalState.resumingVisibility = true;
     if (oldSocket?.readyState === platform.WebSocket.OPEN || oldSocket?.readyState === platform.WebSocket.CONNECTING) {
-      oldSocket.send(JSON.stringify({ type: "file-handoff" }));
+      if (oldSocket.readyState === platform.WebSocket.OPEN) oldSocket.send(JSON.stringify({ type: "file-handoff" }));
       oldSocket.close(1000, "Restoring visible terminal");
     }
   }
@@ -157,7 +159,9 @@ export function createTerminal(dependencies, platform = globalThis) {
 
   function updateTerminalDocumentVisibility() {
     // Do this synchronously: a hidden document can throttle both timers and RAF.
-    for (const rect of dependencies.desktop().rectangles) feature.updatePaneRenderState(rect);
+    const { activeRect, rectangles } = dependencies.desktop();
+    if (activeRect) feature.updatePaneRenderState(activeRect);
+    for (const rect of rectangles) if (rect !== activeRect) feature.updatePaneRenderState(rect);
     if (!feature.ghosttyModulePromise) {
       return;
     }
@@ -389,6 +393,7 @@ export function createTerminal(dependencies, platform = globalThis) {
   // Application effects after transport setup: focus, sizing and startup input.
   function terminalSocketOpened(rect, terminalState, socket) {
     const { term } = terminalState;
+    terminalState.resumingVisibility = false;
     feature.updateTerminalFocus();
     if (!rect.terminalAttention && rect.terminalAlertsSeen?.id) feature.sendTerminalAlertSeen(rect, rect.terminalAlertsSeen);
     terminalState.files?.subscribe(socket);
@@ -584,8 +589,10 @@ export function createTerminal(dependencies, platform = globalThis) {
   // does not even run that on time. Anything that does know brings every
   // waiting pane forward at once.
   function resumeTerminalConnections() {
-    for (const rect of dependencies.desktop().rectangles) {
-      if (rect.kind === "terminal") {
+    const { rectangles, activeRect } = dependencies.desktop();
+    if (activeRect?.kind === "terminal") feature.retryTerminalNow(activeRect);
+    for (const rect of rectangles) {
+      if (rect !== activeRect && rect.kind === "terminal") {
         feature.retryTerminalNow(rect);
       }
     }
@@ -594,6 +601,9 @@ export function createTerminal(dependencies, platform = globalThis) {
   function setTerminalStatus(rect, status) {
     rect.terminalStatus = status;
     feature.stopTerminalStatusCountdown(rect);
+    if (status?.reconnect) {
+      rect.disconnectedAt ??= platform.performance.now();
+    }
     feature.renderTerminalStatusBadge(rect);
     if (status?.retryAt) {
       // Twice a second, so the displayed count is never a stale second behind.
@@ -604,6 +614,7 @@ export function createTerminal(dependencies, platform = globalThis) {
   }
 
   function clearTerminalStatus(rect) {
+    rect.disconnectedAt = null;
     rect.terminalStatus = null;
     feature.stopTerminalStatusCountdown(rect);
     feature.renderTerminalStatusBadge(rect);
@@ -699,7 +710,8 @@ export function createTerminal(dependencies, platform = globalThis) {
   }
 
   function renderTerminalStatusBadge(rect) {
-    const status = rect.terminalStatus?.showBadge ? rect.terminalStatus : null;
+    const transient = rect.terminalStatus?.reconnect && platform.performance.now() - rect.disconnectedAt < 1000;
+    const status = !transient && rect.terminalStatus?.showBadge ? rect.terminalStatus : null;
     const badge = status ? feature.terminalStatusBadge(rect) : rect.terminalStatusBadge;
     if (!badge) {
       return;
@@ -722,7 +734,15 @@ export function createTerminal(dependencies, platform = globalThis) {
   // may be drawn before the server echoes it, and anything else ends the run.
   function sendTerminalKeys(rect, data) {
     const socket = rect.terminal?.socket;
-    if (socket?.readyState === platform.WebSocket.OPEN) rect.terminal?.term?.predictInput?.(data);
+    // Neither keystrokes nor pastes carry delivery acknowledgements. Never
+    // guess whether to replay them into a reattached (possibly new) shell.
+    if (socket?.readyState !== platform.WebSocket.OPEN || rect.terminal.probe?.id) {
+      const phone = dependencies.phone().phoneView;
+      if (phone.active) phone.input?.showNotice("Input paused · not sent");
+      else dependencies.workspace().setWorkspaceStatus("error", "Input paused · not sent", "", { autoHideMs: 2200 });
+      return;
+    }
+    rect.terminal.term?.predictInput?.(data);
     feature.sendTerminalInput(socket, data);
     rect.terminal?.term?.noteInputSent?.();
   }

@@ -12,6 +12,11 @@ Ordinary `npm run build:web` and `go build ./cmd/tessera` consume the checked-in
 checkout of Ghostty. JavaScript and Go embed the same bytes; their SHA-256 is
 the compatibility identifier. The npm dependency is exactly `ghostty-web@0.4.0`.
 
+The web build applies `scripts/ghostty-web-mouse-cleanup.mjs` to the pinned
+browser library. It removes document mouse listeners during terminal cleanup,
+including failed opens. Selection tracks whether the press began inside its
+canvas so other panes can be collected after closing or switching sessions.
+
 Tessera's browser adapter measures full font ascent and descent, including
 regular and bold accented letters and descenders. Older browsers without font
 bounding-box metrics use measured glyph bounds. The same metrics position text
@@ -286,21 +291,41 @@ a little-endian u32 budget in MiB and a one-byte placeholder flag; clear images
 has no payload. Geometry carries four u32s: columns, rows, cell pixel width,
 and cell pixel height. Configuration carries one byte: dark (0) or light (1).
 
+Snapshot export runs the same encoder twice while the terminal is held
+exclusively. The first pass counts bytes, including page and image lengths,
+without copying their payloads. The second writes to one buffer of the
+measured length. This avoids growing a series of temporary buffers that
+would leave the WebAssembly instance with a larger memory footprint.
+The snapshot format remains TSS6.
+
+Each snapshot transfer uses one private frame buffer for chunks of up to
+64 KiB. The server reuses the buffer only after the synchronous WebSocket
+write returns. Live events and replay data keep their own storage.
+
 Output, accepted resizes, and configuration events share the session mutex and
 sequence. The last accepted browser resize remains canonical. The host parses
 PTY output while detached and is the sole writer of parser-generated terminal
 replies. Browser keyboard, paste, and mouse input still go to the PTY normally.
 
+For each text fragment, `tessera_host_write` parses the bytes and returns a
+bit mask of pending effects. It checks the reply, clipboard, audio, file,
+notification and command queues, plus the host's last observed bell, progress
+and synchronized redraw counters. The host reads only the indicated effects
+in their usual order. A command split across PTY reads is detected when the
+parser dispatches it. The browser continues to use `ghostty_terminal_write`.
+
 Each host core lazily reuses its WASM input and response scratch buffers. Normal
-PTY reads retain an 8 KiB input region and a shared 4 KiB region for query and
-clipboard drains. Input capacity doubles as needed up to 64 KiB; larger direct
+PTY reads use an 8 KiB input region. The first drain allocates a shared 4 KiB
+response region. Input capacity doubles as needed up to 64 KiB; larger direct
 writes allocate temporary input space and free it after the write. Every access
 uses current module memory, and drained results are copied into owned Go bytes.
 Closing the core frees both retained regions before releasing the terminal and
 module. This removes per-read allocation/free calls while retaining at most
 68 KiB of scratch space per used host core.
 
-The host retains 4 MiB of ordered events. Browser resumes send `catchUpReplay=1`
+Each terminal keeps up to 4 MiB of ordered event frames for replay. Live
+subscribers share those frames. Ghostty owns the scrollable screen history,
+so the host needs no separate raw PTY history. Browser resumes send `catchUpReplay=1`
 with their **applied** cursor and replay at most 64 KiB and 128 events. Both
 limits include all event kinds; byte counts include headers and the sanitized
 empty clipboard events actually sent. A missing, mismatched, evicted, or larger
@@ -366,8 +391,15 @@ exponential backoff from 500 ms to 10 seconds, reset after 30 seconds without
 an overflow, so successful socket opens cannot cause rapid repeated retries.
 OSC 52 remains write-only with the existing 1 MiB encoded payload limit.
 
-Browser terminal writes discard local query responses and clipboard data because
-the host owns those effects. Clipboard draining reuses a lazily allocated 4 KiB
+After parsing, the browser checks `tessera_browser_has_responses` before
+draining local copies of query replies, clipboard writes, audio, file requests
+and notifications. The host owns these effects. A separate check,
+`tessera_browser_metadata_changes`, compares the last observed title, working
+directory, pointer shape, colors, reverse video and cursor style against the
+core. The browser reads only changed fields in the usual callback order.
+Initial synchronization and snapshot restoration still refresh state.
+
+Clipboard draining reuses a lazily allocated 4 KiB
 WASM scratch region per terminal. The module owns its pointer, which remains
 valid through terminal resets, snapshot handle replacement, and memory growth.
 Disposal releases the scratch region before native terminal cleanup; no typed
@@ -534,8 +566,27 @@ Small live-viewport paints read only their needed native rows through
 `tessera_sixel_viewport_row`, using the pinned Ghostty cell decoder. Each row
 cache contains owned JavaScript cells, so history reads and native memory growth
 cannot invalidate it. Forced paints, history/scrollbar paints, and eight or more
-dirty rows retain a single bulk viewport read. The cache lasts one paint;
-selection and link reads outside painting always see fresh cells.
+dirty rows retain a single bulk viewport read. The cache lasts one paint.
+
+The web build marks the pinned canvas renderer's six read-only row reads
+in `scripts/ghostty-web-paint-rows.mjs`. While painting the live screen,
+the renderer can read cells directly from that paint's sparse row cache
+or decoded viewport. It must neither change the cells nor retain them after
+the paint. Other callers still receive independent copies. Scrolling also
+keeps copies because the scroll cache can retain its bottom row across frames.
+
+On consecutive incremental paints with at least eight dirty rows, the
+Experimental renderer can leave identical plain-text rows on the canvas.
+It compares each ASCII character and both RGB colors exactly. The previous
+cursor row is always repainted when requested. Complex glyphs stop reuse for
+the rest of that frame and invalidate the comparison for the next one.
+Full repaints, scrolling, selection, hover, search highlights and graphics
+use the normal painting path.
+
+This comparison stores eight bytes per cell plus one validity byte per row,
+up to 32,768 cells per pane. An 80×24 terminal uses about 15 KiB. Larger
+grids beyond the limit bypass the comparison. Pausing, resizing or disposing
+the terminal releases the stored comparison.
 
 - At most 16,000,000 pixels per image and 32 MiB encoded DCS payload.
 - At most 64 MiB of decoded image storage, including construction and growth

@@ -15,14 +15,13 @@ import (
 	"tessera/internal/terminalfile"
 )
 
-const defaultScrollbackLimit = 4 * 1024 * 1024
+const defaultReplayLimit = 4 * 1024 * 1024
 
-// Cursor is what a returning client says it already holds: the session it was
-// watching, and how many bytes of that session's output reached it.
+// Cursor identifies the shell and core, the last applied state sequence
+// and the corresponding byte offset in filtered PTY output.
 type Cursor struct {
 	Epoch    string
 	Offset   int64
-	Protocol int
 	Sequence uint64
 	Core     string
 	// Hidden attachments deliver lifecycle notices only. CatchUpReplay bounds
@@ -36,11 +35,9 @@ type Cursor struct {
 }
 
 // Attachment is one client's view of a session at the moment it attaches.
-// Offset is the stream position of the first Replay byte, so a client that
-// adds up what it receives from there stays in step with the server. Reset
-// says the replay is a fresh start rather than a continuation, and whatever
-// the client already has on screen belongs to a stream it can no longer be
-// lined up with.
+// Sequence and Offset mark the snapshot cutoff on reset, or the client's
+// applied position before replay. Headers and control events do not advance
+// the PTY byte offset.
 type Attachment struct {
 	DeclineFile                       func(string, string)
 	FileWake                          <-chan struct{}
@@ -84,17 +81,16 @@ func newEpoch() string {
 }
 
 type Manager struct {
-	Files           *terminalfile.Broker
-	mu              sync.Mutex
-	sessions        map[string]*ManagedSession
-	scrollbackLimit int
+	Files    *terminalfile.Broker
+	mu       sync.Mutex
+	sessions map[string]*ManagedSession
 }
 
 // subscriber holds bytes on their way to one attached client. The PTY read
 // loop can afford neither to wait on a browser nor to skip what it hands
 // over: waiting lets one slow client stall the shell for everyone, and
 // skipping leaves a hole no client can detect. So output queues per client,
-// and a client that falls further behind than the scrollback itself keeps is
+// and a client that falls further behind than the replay log retains is
 // disconnected — a dropped connection is something the browser notices and
 // resumes from, which lost bytes are not.
 // Hidden clients explicitly pause their delivery and restore changed state
@@ -106,7 +102,6 @@ type subscriber struct {
 	fileClient      string
 	fileGeneration  string
 	fileHandoff     bool
-	protocol        int
 	events          chan []byte
 	wake            chan struct{}
 	quit            chan struct{}
@@ -135,7 +130,7 @@ type ManagedSession struct {
 	paneID        string
 	session       *Session
 	subscribers   map[*subscriber]struct{}
-	scrollback    scrollbackBuffer
+	replayLimit   int
 	// epoch names this session's byte stream and published counts how much
 	// of it has been produced. Together they let a returning client be told
 	// exactly what it missed, instead of the whole scrollback every time.
@@ -195,9 +190,8 @@ type OutputTiming struct {
 
 func NewManager() *Manager {
 	return &Manager{
-		sessions:        map[string]*ManagedSession{},
-		Files:           terminalfile.NewBroker(),
-		scrollbackLimit: defaultScrollbackLimit,
+		sessions: map[string]*ManagedSession{},
+		Files:    terminalfile.NewBroker(),
 	}
 }
 
@@ -243,7 +237,6 @@ func (m *Manager) Attach(workspaceID, paneID, cwd string, launch Launch, cols, r
 		paneID:      paneID,
 		session:     session,
 		subscribers: map[*subscriber]struct{}{},
-		scrollback:  scrollbackBuffer{limit: m.scrollbackLimit},
 		epoch:       newEpoch(),
 		core:        core,
 		cols:        cols, rows: rows, cellWidth: 8, cellHeight: 16,
@@ -483,10 +476,9 @@ func (s *ManagedSession) readLoop() {
 	for {
 		n, err := s.session.Read(buf)
 		if n > 0 {
-			// The PTY reuses buf on the next read. Give scrollback and
-			// subscribers an immutable chunk they can retain safely.
-			chunk := append([]byte(nil), buf[:n]...)
-			s.publishRead(chunk, time.Now())
+			// publishRead consumes the input synchronously. StateFrame owns
+			// the bytes retained for replay and queued for subscribers.
+			s.publishRead(buf[:n], time.Now())
 		}
 		if err != nil {
 			// The end of the shell reaches the browser as a close frame
@@ -509,12 +501,11 @@ func (s *ManagedSession) readLoop() {
 
 func (s *ManagedSession) subscribe(cursor Cursor) *Attachment {
 	sub := &subscriber{
-		protocol:       cursor.Protocol,
 		events:         make(chan []byte),
 		wake:           make(chan struct{}, 1),
 		quit:           make(chan struct{}),
 		pause:          make(chan struct{}),
-		limit:          s.scrollback.limit,
+		limit:          s.retentionLimit(),
 		paused:         cursor.OutputPaused,
 		audioWake:      make(chan struct{}, 1),
 		alertWake:      make(chan struct{}, 1),
@@ -584,11 +575,7 @@ func (s *ManagedSession) subscribe(cursor Cursor) *Attachment {
 			}
 		},
 	}
-	if cursor.Protocol == StateProtocol {
-		s.stateAttachLocked(cursor, attachment)
-	} else {
-		attachment.Replay, attachment.Offset, attachment.Reset = s.replayForLocked(cursor)
-	}
+	s.stateAttachLocked(cursor, attachment)
 	if s.isClosed() {
 		close(sub.events)
 		s.mu.Unlock()
@@ -627,24 +614,6 @@ func (s *ManagedSession) subscribe(cursor Cursor) *Attachment {
 		close(sub.pause)
 	}
 	return attachment
-}
-
-// replayForLocked decides how much history a client is owed. One that was
-// watching this stream and has not fallen out of what is retained gets only
-// what it missed; anyone else gets everything retained, and is told to clear
-// what it has first.
-func (s *ManagedSession) replayForLocked(cursor Cursor) ([]byte, int64, bool) {
-	retained := int64(s.scrollback.size)
-	resumable := cursor.Epoch != "" &&
-		cursor.Epoch == s.epoch &&
-		cursor.Offset >= 0 &&
-		cursor.Offset <= s.published &&
-		s.published-cursor.Offset <= retained
-	if resumable {
-		return s.scrollback.tail(int(s.published - cursor.Offset)), cursor.Offset, false
-	}
-	replay := s.scrollback.replay()
-	return replay, s.published - int64(len(replay)), true
 }
 
 // pump carries queued output to one client. It runs outside the session lock
@@ -703,95 +672,106 @@ func (s *ManagedSession) publishRead(chunk []byte, readAt time.Time) {
 	var rang bool
 	var commandAlerts []Alert
 	var progress Progress
-	var progressChanged bool
+	var progressChanged, checkSync bool
 	var clean []byte
+	fail := func(err error) {
+		s.mu.Unlock()
+		s.markExited(err)
+		s.Close()
+	}
 	for _, part := range s.streamFilter.Feed(chunk) {
 		if part.Audio != nil {
 			audioEvents = append(audioEvents, *part.Audio)
 			continue
 		}
-		clean = append(clean, part.Text...)
+		// Reuse the filter's text unless audio split this read into parts.
+		if clean == nil {
+			clean = part.Text
+		} else {
+			clean = append(clean, part.Text...)
+		}
 		if s.core == nil {
 			continue
 		}
-		if err := s.core.Write(part.Text); err != nil {
-			s.mu.Unlock()
-			s.markExited(err)
-			s.Close()
-			return
-		}
-		var err error
-		var coreReplies []byte
-		coreReplies, err = s.core.Replies()
-		replies = append(replies, coreReplies...)
+		pending, err := s.core.WriteHost(part.Text, terminalcore.EffectCounters{
+			Bells:              s.bellCount,
+			Progress:           s.progressRevision,
+			SynchronizedStarts: s.synchronizedOutputStarts,
+		})
 		if err != nil {
-			s.mu.Unlock()
-			s.markExited(err)
-			s.Close()
+			fail(err)
 			return
 		}
-		var coreClipboard [][]byte
-		coreClipboard, err = s.core.Clipboard()
-		clipboard = append(clipboard, coreClipboard...)
-		if err != nil {
-			s.mu.Unlock()
-			s.markExited(err)
-			s.Close()
-			return
+		if pending&terminalcore.PendingReplies != 0 {
+			coreReplies, err := s.core.Replies()
+			if err != nil {
+				fail(err)
+				return
+			}
+			replies = append(replies, coreReplies...)
 		}
-		var audioReplies []byte
-		var coreAudio []terminalaudio.Event
-		coreAudio, audioReplies, err = s.core.Audio()
-		audioEvents = append(audioEvents, coreAudio...)
-		if err != nil {
-			s.mu.Unlock()
-			s.markExited(err)
-			s.Close()
-			return
+		if pending&terminalcore.PendingClipboard != 0 {
+			writes, err := s.core.Clipboard()
+			if err != nil {
+				fail(err)
+				return
+			}
+			clipboard = append(clipboard, writes...)
 		}
-		replies = append(replies, audioReplies...)
-		commands, fileErr := s.core.Files()
-		if fileErr != nil {
-			s.mu.Unlock()
-			s.markExited(fileErr)
-			s.Close()
-			return
+		if pending&terminalcore.PendingAudio != 0 {
+			events, audioReplies, err := s.core.Audio()
+			if err != nil {
+				fail(err)
+				return
+			}
+			audioEvents = append(audioEvents, events...)
+			replies = append(replies, audioReplies...)
 		}
-		fileCommands = append(fileCommands, commands...)
-		coreNotifications, coreRang, alertErr := s.readAlertsLocked()
-		if alertErr != nil {
-			s.mu.Unlock()
-			s.markExited(alertErr)
-			s.Close()
-			return
+		if pending&terminalcore.PendingFiles != 0 {
+			commands, err := s.core.Files()
+			if err != nil {
+				fail(err)
+				return
+			}
+			fileCommands = append(fileCommands, commands...)
 		}
-		notifications = append(notifications, coreNotifications...)
-		rang = rang || coreRang
-		finished, commandErr := s.readCommandsLocked(readAt)
-		if commandErr != nil {
-			s.mu.Unlock()
-			s.markExited(commandErr)
-			s.Close()
-			return
+		if pending&terminalcore.PendingAlerts != 0 {
+			coreNotifications, coreRang, err := s.readAlertsLocked()
+			if err != nil {
+				fail(err)
+				return
+			}
+			notifications = append(notifications, coreNotifications...)
+			rang = rang || coreRang
 		}
-		commandAlerts = append(commandAlerts, finished...)
-		coreProgress, changed, progressErr := s.readProgressLocked()
-		if progressErr != nil {
-			s.mu.Unlock()
-			s.markExited(progressErr)
-			s.Close()
-			return
+		if pending&terminalcore.PendingCommands != 0 {
+			finished, err := s.readCommandsLocked(readAt)
+			if err != nil {
+				fail(err)
+				return
+			}
+			commandAlerts = append(commandAlerts, finished...)
 		}
-		if changed {
-			progress, progressChanged = coreProgress, true
+		if pending&terminalcore.PendingProgress != 0 {
+			coreProgress, changed, err := s.readProgressLocked()
+			if err != nil {
+				fail(err)
+				return
+			}
+			if changed {
+				progress, progressChanged = coreProgress, true
+			}
+		}
+		// Restart the watchdog only once, even if audio split this read.
+		if pending&terminalcore.PendingSynchronizedOutput != 0 {
+			checkSync = true
 		}
 	}
 	chunk = clean
 	if len(chunk) > 0 {
 		s.mouseModes.consume(chunk)
-		s.scrollback.append(chunk)
 		// published counts the stream, not what is still retained: trimming the
-		// front of the scrollback must not move a client's position.
+		// front of the replay log must not move a client's position.
 		s.published += int64(len(chunk))
 		s.lastOutput = readAt
 		if s.core != nil {
@@ -805,17 +785,14 @@ func (s *ManagedSession) publishRead(chunk []byte, readAt time.Time) {
 				s.publishStateLocked(StateClipboard, text)
 			}
 		}
-		for sub := range s.subscribers {
-			if sub.protocol != StateProtocol {
-				s.enqueueLocked(sub, chunk)
-			}
-		}
 	}
 	for _, event := range audioEvents {
 		event.Epoch = s.epoch
 		s.publishAudioLocked(event)
 	}
-	s.watchSynchronizedOutputLocked()
+	if checkSync {
+		s.watchSynchronizedOutputLocked()
+	}
 	s.publishAlertsLocked(notifications, rang, readAt)
 	s.publishCommandAlertsLocked(commandAlerts, readAt)
 	if progressChanged {
@@ -836,7 +813,7 @@ func (s *ManagedSession) enqueueLocked(sub *subscriber, chunk []byte) {
 	if sub.done || sub.paused {
 		return
 	}
-	// A client this far behind has already lost more than the scrollback
+	// A client this far behind has already lost more than the replay log
 	// would hold for it. Ending the connection hands the problem to the
 	// browser, which reattaches and is told what it missed.
 	if sub.limit > 0 && sub.bytes+len(chunk) > sub.limit {

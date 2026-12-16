@@ -78,13 +78,28 @@ Current pane types:
 - Choose a theme, default pane font size, per-session background image, and
   Terminal wheel-scroll speed.
 - Persist the active pane and complete workspace document to SQLite.
-- Reject stale whole-workspace saves from older tabs or reconnecting computers;
-  autosave pauses and offers to reload when a newer revision already exists.
-- Detect loss of the server connection and present Reconnect and Refresh Page
-  actions. Waking the device or returning to Tessera shows only a small
-  "Reconnecting…" note for the first 15 seconds while the network comes back.
-  When the server answers, the dialog closes by itself and terminals pick up
-  where they were; nothing reloads. **Refresh Page** still reloads on request.
+- Checking a terminal on your phone and putting it away leaves the saved
+  desktop alone. Backgrounding flushes pending edits only. When you return,
+  a clean desktop can pick up moved or resized windows and newly appended
+  terminals without replacing the running panes.
+- If two clients make incompatible changes, **Newer Workspace Available**
+  pauses autosave. **Keep Working Without Saving** leaves terminals usable.
+  To resume saving, reload the latest workspace. Reloading discards unsaved
+  layout changes on this device.
+- A brief reconnect stays quiet. After a second a small indicator appears,
+  followed by **Reconnecting…** at five seconds, **Retry** at 15 seconds and
+  troubleshooting guidance at 30 seconds. Recovery clears the indicator
+  without a page reload. Sign-in and required updates can still prompt you.
+- If you see **Input paused · not sent**, wait for the connection to return
+  and check the prompt before typing again. Tessera does not replay keystrokes
+  or paste commands after a disconnect. A phone draft stays in the compose
+  field if the send is refused.
+- **Copy diagnostics** in Settings includes the latest recovery trigger,
+  elapsed milliseconds to reach the host, active terminal readiness, its
+  first subsequent paint and all participating terminal attachments. It also
+  reports replaced sockets, replay bytes, snapshot resets and whether this
+  page loaded via reload. Missing measurements are null. These figures
+  describe terminal recovery, not the readiness of a remote desktop.
 - Reconnect an unexpectedly closed Terminal WebSocket automatically without
   treating that pane transport failure as a server outage.
 
@@ -140,7 +155,12 @@ Sessions have stable routes of the form:
 /users/{user}/sessions/{session}
 ```
 
-Browser Back/Forward switches session routes. Each session owns its panes,
+Browser Back/Forward switches session routes. When you switch sessions,
+Tessera saves pending changes and requests the next workspace and its
+activation together. The current workspace stays usable while the request
+runs. Tessera saves any further edits before replacing the panes.
+
+Each session owns its panes,
 background, running commands, and terminals; theme, default font, terminal
 color mode, and terminal `TERM` settings are shared at the user level. The
 `TERM` value applies when a new terminal process is created; existing

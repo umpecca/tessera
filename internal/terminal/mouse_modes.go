@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"bytes"
 	"strconv"
 	"unicode/utf8"
 )
@@ -22,6 +23,24 @@ type mouseModeTracker struct {
 }
 
 func (t *mouseModeTracker) consume(data []byte) {
+	// In ground state only ESC [ ? and ESC c can affect mouse modes.
+	// Keep short reads and unfinished commands on the normal parser path.
+	if t.state == mouseParserGround && len(data) >= 16 {
+		first := bytes.IndexByte(data, 0x1b)
+		if first < 0 {
+			return
+		}
+		data = data[first:]
+		if bytes.IndexByte(data, '?') < 0 && bytes.IndexByte(data, 'c') < 0 {
+			// A partial introducer can still continue in the next read.
+			if bytes.HasSuffix(data, []byte("\x1b[")) {
+				t.state = mouseParserCSI
+			} else if data[len(data)-1] == 0x1b {
+				t.state = mouseParserEscape
+			}
+			return
+		}
+	}
 	for _, b := range data {
 		switch t.state {
 		case mouseParserGround:

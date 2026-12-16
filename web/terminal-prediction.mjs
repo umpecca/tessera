@@ -14,8 +14,9 @@
 // Where nothing echoes, such as a password prompt, nothing is ever shown.
 
 export const predictionModes = ["auto", "always", "off"];
-const showAboveMs = 20;
+export const predictionShowAboveMs = 12;
 const hideBelowMs = 10;
+const transitionEchoes = 4;
 // Guesses are drawn like real text unless one could stay wrong long enough
 // to notice, as mosh does: underlined while echo is slow, and after a wrong
 // or slow guess until enough later echoes have come back quickly.
@@ -57,6 +58,8 @@ export class TerminalPrediction {
     this.epoch = 0;
     this.epochConfirmed = false;
     this.srtt = null;
+    this.autoEchoMs = null;
+    this.transitionCount = 0;
     this.showing = false;
     this.slow = false;
     // Quick echoes still needed after a wrong or slow guess, and when the
@@ -318,13 +321,18 @@ export class TerminalPrediction {
     if (run.at(-1).after === run[0].before) return;
     // Only a guess that was drawn can have looked wrong for too long.
     const drawn = this.isVisible();
+    let latestEcho;
     for (const prediction of run) {
       if (prediction.kind === "move") continue;
-      this.sample(now - prediction.sentAt);
+      latestEcho = now - prediction.sentAt;
+      this.sample(latestEcho);
       if (drawn) this.repair(now - prediction.sentAt, now);
       this.recordBreakdown(prediction, now);
       this.epochConfirmed = true;
     }
+    // A batch can include keys that waited on earlier input. Count only
+    // the newest confirmed edit as evidence of a network change.
+    if (latestEcho !== undefined) this.updateAuto(latestEcho);
   }
 
   // contradicted reports guesses the screen already shows to be wrong: the
@@ -360,10 +368,22 @@ export class TerminalPrediction {
   sample(ms) {
     if (!(ms >= 0)) return;
     this.srtt = this.srtt === null ? ms : this.srtt + (ms - this.srtt) / 8;
-    if (this.srtt > showAboveMs) this.showing = true;
-    else if (this.srtt < hideBelowMs) this.showing = false;
     if (this.srtt > underlineAboveMs) this.slow = true;
     else if (this.srtt < plainBelowMs) this.slow = false;
+  }
+
+  updateAuto(ms) {
+    const threshold = this.showing ? hideBelowMs : predictionShowAboveMs;
+    const crossed = this.showing ? ms < threshold : ms > threshold;
+    this.transitionCount = crossed ? this.transitionCount + 1 : 0;
+    // After a sustained shift, discard old latency only for Auto. Start at
+    // the boundary so one outlier cannot set the new estimate on its own.
+    if (this.transitionCount === transitionEchoes) this.autoEchoMs = threshold;
+    this.autoEchoMs = this.autoEchoMs === null ? ms : this.autoEchoMs + (ms - this.autoEchoMs) / 8;
+    if (this.showing ? this.autoEchoMs < threshold : this.autoEchoMs > threshold) {
+      this.showing = !this.showing;
+      this.transitionCount = 0;
+    }
   }
 
   // repair counts one echo toward drawing guesses plain again after a

@@ -36,8 +36,16 @@ export function createWorkspace(dependencies, platform = globalThis) {
     savedStatusHideMs: undefined,
   };
 
-  async function fetchWorkspace(id) {
-    const response = await platform.fetch(`/api/workspace/${encodeURIComponent(id)}`);
+  async function fetchWorkspace(id, { activateURL } = {}) {
+    let response;
+    if (activateURL) {
+      response = await platform.fetch(`${activateURL}?workspace=1`, { method: "POST" });
+      if (!response.ok) throw new Error(`activate session failed: ${response.status}`);
+    }
+    // Older servers activate successfully but return no workspace.
+    if (!response || response.status === 204) {
+      response = await platform.fetch(`/api/workspace/${encodeURIComponent(id)}`);
+    }
     if (!response.ok) throw new Error(`load workspace failed: ${response.status}`);
     const workspace = await response.json();
     if (!workspace || workspace.id !== id || typeof workspace.revision !== "string"
@@ -47,12 +55,69 @@ export function createWorkspace(dependencies, platform = globalThis) {
     return workspace;
   }
 
+  function restorePane(pane) {
+    return dependencies.desktop().createRectangle(pane.x ?? 80, pane.y ?? dependencies.desktop().tabHeight + 56, pane.width || 360, pane.height || 240, {
+      id: pane.id,
+      kind: pane.kind || "terminal",
+      title: pane.title,
+      text: pane.bufferText,
+      editorMode: pane.editorMode,
+      fontSize: pane.fontSize,
+      terminalColorMode: pane.terminalColorMode,
+      cwd: pane.cwd,
+      lastExportPath: pane.lastExportPath,
+      editorTabs: pane.editorTabs,
+      browserUrl: pane.browserUrl,
+      vncTarget: pane.vncTarget,
+      vncViewOnly: Boolean(pane.vncViewOnly),
+      vncScaleMode: pane.vncScaleMode,
+      rdpTarget: pane.rdpTarget,
+      rdpUsername: pane.rdpUsername,
+      rdpDomain: pane.rdpDomain,
+      rdpScaleMode: pane.rdpScaleMode,
+      rdpTrustedTarget: pane.rdpTrustedTarget,
+      rdpTrustedFingerprint: pane.rdpTrustedFingerprint,
+      rdpFullSize: Boolean(pane.rdpFullSize),
+      rdpWiggle: Boolean(pane.rdpWiggle),
+      rdpWiggleAlways: Boolean(pane.rdpWiggleAlways),
+      rdpResolution: pane.rdpResolution || "",
+      tn3270Target: pane.tn3270Target || "",
+      tn3270Tls: Boolean(pane.tn3270Tls),
+      tn3270InsecureTls: Boolean(pane.tn3270InsecureTls),
+      tn3270Model: pane.tn3270Model,
+      zIndex: pane.zIndex || 0,
+      minimized: Boolean(pane.minimized),
+      isFull: Boolean(pane.isFull),
+      restoreBox: dependencies.geometry().parseRestoreBox(pane.restoreBox),
+    });
+  }
+
+  function applyChanges({ moves, additions }) {
+    const desktop = dependencies.desktop();
+    const live = new Map(desktop.rectangles.map(rect => [rect.id, rect]));
+    if (dependencies.interactions().interaction || moves.some(p => !live.has(p.id)) ||
+        additions.some(p => live.has(p.id))) return false;
+    feature.isLoadingWorkspace = true;
+    try {
+      for (const pane of moves) dependencies.geometry().setRectangle(live.get(pane.id), pane, { save: false });
+      for (const pane of additions) {
+        const rect = restorePane(pane);
+        desktop.nextZIndex = Math.max(desktop.nextZIndex, rect.zIndex + 1);
+      }
+      dependencies.deskbar().updateDeskbar();
+      dependencies.terminal().scheduleTerminalVisibilityUpdate();
+      return true;
+    } finally {
+      feature.isLoadingWorkspace = false;
+    }
+  }
+
   function loadWorkspace(workspace) {
     feature.isLoadingWorkspace = true;
     feature.setWorkspaceStatus("loading", "Loading...");
     try {
       dependencies.navigation().workspaceID = workspace.id || "default";
-      feature.workspacePersistence.reset(dependencies.navigation().workspaceID, workspace.revision || "");
+      feature.workspacePersistence.reset(dependencies.navigation().workspaceID, workspace.revision || "", workspace);
       feature.workspaceConflictModal.hidden = true;
       dependencies.background().applyWorkspaceBackground(Boolean(workspace.hasBackground), workspace.backgroundVersion || "", workspace.backgroundMode);
       feature.clearRectanglesForLoad();
@@ -61,40 +126,7 @@ export function createWorkspace(dependencies, platform = globalThis) {
       for (const pane of workspace.panes || []) {
         // Retired Audio panes in imported documents have no terminal to play on.
         if (pane.kind === "audio") continue;
-        const rect = dependencies.desktop().createRectangle(pane.x ?? 80, pane.y ?? dependencies.desktop().tabHeight + 56, pane.width || 360, pane.height || 240, {
-          id: pane.id,
-          kind: pane.kind || "terminal",
-          title: pane.title,
-          text: pane.bufferText,
-          editorMode: pane.editorMode,
-          fontSize: pane.fontSize,
-          terminalColorMode: pane.terminalColorMode,
-          cwd: pane.cwd,
-          lastExportPath: pane.lastExportPath,
-          editorTabs: pane.editorTabs,
-          browserUrl: pane.browserUrl,
-          vncTarget: pane.vncTarget,
-          vncViewOnly: Boolean(pane.vncViewOnly),
-          vncScaleMode: pane.vncScaleMode,
-          rdpTarget: pane.rdpTarget,
-          rdpUsername: pane.rdpUsername,
-          rdpDomain: pane.rdpDomain,
-          rdpScaleMode: pane.rdpScaleMode,
-          rdpTrustedTarget: pane.rdpTrustedTarget,
-          rdpTrustedFingerprint: pane.rdpTrustedFingerprint,
-          rdpFullSize: Boolean(pane.rdpFullSize),
-          rdpWiggle: Boolean(pane.rdpWiggle),
-          rdpWiggleAlways: Boolean(pane.rdpWiggleAlways),
-          rdpResolution: pane.rdpResolution || "",
-          tn3270Target: pane.tn3270Target || "",
-          tn3270Tls: Boolean(pane.tn3270Tls),
-          tn3270InsecureTls: Boolean(pane.tn3270InsecureTls),
-          tn3270Model: pane.tn3270Model,
-          zIndex: pane.zIndex || 0,
-          minimized: Boolean(pane.minimized),
-          isFull: Boolean(pane.isFull),
-          restoreBox: dependencies.geometry().parseRestoreBox(pane.restoreBox),
-        });
+        const rect = restorePane(pane);
         highestZIndex = Math.max(highestZIndex, rect.zIndex);
       }
 
@@ -163,7 +195,7 @@ export function createWorkspace(dependencies, platform = globalThis) {
   }
 
   async function saveWorkspace() {
-    return feature.workspacePersistence.save();
+    return feature.workspacePersistence.savePending();
   }
 
   function showWorkspaceConflict() {
@@ -200,7 +232,15 @@ export function createWorkspace(dependencies, platform = globalThis) {
     reloadButton.className = "settings-background-button server-connection-primary";
     reloadButton.textContent = "Reload Latest Workspace";
     reloadButton.addEventListener("click", () => platform.window.location.reload());
-    actions.appendChild(reloadButton);
+    const keep = platform.document.createElement("button");
+    keep.type = "button";
+    keep.className = "settings-background-button";
+    keep.textContent = "Keep Working Without Saving";
+    keep.addEventListener("click", () => {
+      feature.workspaceConflictModal.hidden = true;
+      dependencies.desktop().activeRect?.terminal?.term?.focus();
+    });
+    actions.append(keep, reloadButton);
 
     panel.append(titleBar, content, actions);
     feature.workspaceConflictModal.appendChild(panel);
@@ -261,6 +301,7 @@ export function createWorkspace(dependencies, platform = globalThis) {
     feature.workspacePersistence = new WorkspacePersistence({
       fetch: (...args) => platform.fetch(...args),
       timers: platform.window,
+      applyChanges,
       getDocument: (revision, savedContent) => workspaceDocument({
         id: dependencies.navigation().workspaceID, revision, name: dependencies.navigation().currentSessionName, activePaneID: dependencies.desktop().activePaneID,
         backgroundMode: dependencies.background().workspaceBackgroundMode, panes: dependencies.desktop().rectangles, defaultPaneFontSize: dependencies.preferences().defaultPaneFontSize,

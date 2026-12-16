@@ -236,3 +236,90 @@ test("workspace reset ignores stale reconnect checks", async () => {
   assert.equal(p.suspended, false);
   assert.equal(f.conflicts.length, 0);
 });
+
+test("a read-only visit and clean navigation never save or duplicate an in-flight save", async () => {
+  const f = fixture(), p = f.persistence;
+  p.savePending();
+  await p.flush();
+  assert.equal(f.requests.length, 0);
+  p.schedule();
+  const first = p.savePending();
+  const second = p.savePending();
+  f.replies[0].resolve(response());
+  await Promise.all([first, second]);
+  assert.equal(f.requests.length, 1);
+});
+
+function loadedWorkspace(f) {
+  const p = f.persistence;
+  const base = p.getDocument("initial", new Map()).body;
+  base.panes[0].x = 10;
+  p.reset("workspace", "initial", base);
+  return structuredClone({ ...base, revision: "remote" });
+}
+
+test("clean foreground accepts moves and new terminals without replacing existing panes", async () => {
+  const f = fixture(), p = f.persistence, latest = loadedWorkspace(f);
+  latest.panes[0].x = 30;
+  latest.panes.push({ id: "new", kind: "terminal" });
+  const applied = [];
+  p.applyChanges = changes => { applied.push(changes); return true; };
+  const check = p.refreshIfClean();
+  f.replies[0].resolve({ ok: true, json: async () => latest });
+  await check;
+  assert.equal(p.revision, "remote");
+  assert.deepEqual(applied, [{ moves: [latest.panes[0]], additions: [latest.panes[1]] }]);
+  assert.equal(f.requests.length, 1);
+});
+
+test("a foreground fetch never applies over an edit made while waiting", async () => {
+  const f = fixture(), p = f.persistence, latest = loadedWorkspace(f);
+  latest.panes[0].x = 30;
+  const check = p.refreshIfClean();
+  p.schedule();
+  f.replies[0].resolve({ ok: true, json: async () => latest });
+  await check;
+  assert.equal(p.revision, "initial");
+  assert.equal(p.pending, true);
+});
+
+test("equivalent revision retries a rejected save once, preserving local edits", async () => {
+  const f = fixture(), p = f.persistence, latest = loadedWorkspace(f);
+  f.state.value = "local";
+  const save = p.save();
+  f.replies[0].resolve(response(409));
+  await new Promise(setImmediate);
+  f.replies[1].resolve({ ok: true, json: async () => latest });
+  await new Promise(setImmediate);
+  assert.equal(f.requests[2].body.revision, "remote");
+  assert.equal(f.requests[2].body.panes[0].bufferText, "local");
+  f.replies[2].resolve(response(409));
+  assert.equal(await save, false);
+  assert.equal(p.suspended, true);
+});
+
+test("lost acknowledgement is recognized by its own revision without replaying the save", async () => {
+  const f = fixture(), p = f.persistence, latest = loadedWorkspace(f);
+  const save = p.save();
+  latest.revision = f.requests[0].body.nextRevision;
+  f.replies[0].reject(new Error("lost acknowledgement"));
+  await save;
+  p.markDisconnected();
+  const check = p.revalidate();
+  f.replies[1].resolve({ ok: true, json: async () => latest });
+  assert.equal(await check, true);
+  assert.equal(p.pending, false);
+  assert.equal(p.revision, latest.revision);
+});
+
+test("conflicting archive changes never overwrite local work", async () => {
+  const f = fixture(), p = f.persistence, latest = loadedWorkspace(f);
+  latest.panes[0].bufferText = "remote";
+  p.markDisconnected();
+  p.schedule();
+  const check = p.revalidate();
+  f.replies[0].resolve({ ok: true, json: async () => latest });
+  assert.equal(await check, false);
+  assert.equal(p.suspended, true);
+  assert.equal(f.requests.length, 1);
+});

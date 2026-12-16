@@ -93,5 +93,6 @@ export function compatibilityDiagnostics(info) {
     `Terminal render ratio: ${info.renderScale} (${info.renderScaleDetail})`,
     `Browser network: ${info.online ? "Online" : "Offline"}`,
     `Tessera connection: ${info.connection}`,
+    ...(info.recovery ? [`Last recovery: ${JSON.stringify(info.recovery)}`] : []),
   ].join("\n");
 }

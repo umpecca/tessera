@@ -2,6 +2,66 @@
 
 ## Unreleased
 
+- Run **Connection Speed Test...** from the command palette to measure
+  HTTP and WebSocket latency, jitter, and upload and download speeds
+  between your browser and the Tessera server.
+
+- Automatic typing prediction responds sooner when a connection slows
+  down or speeds up, such as when switching between Wi-Fi and cellular.
+
+- Busy background terminals request fewer animation frames while waiting
+  for their next refresh, helping typing stay responsive in the active pane.
+
+- Hidden terminal panes and background tabs stop running timers for blinking
+  text. Blinking resumes when the text is visible again.
+
+- Restoring terminals with long scrollback leaves less memory allocated
+  in the terminal core, especially for wide windows.
+
+- Restoring a terminal session uses less temporary server memory by reusing
+  one transmission buffer for all chunks of each terminal snapshot.
+
+- Fixed a browser memory leak that kept old terminal panes and canvases
+  alive after switching sessions or closing a terminal window.
+
+- Switching sessions saves one network round trip by loading the next
+  workspace in the same request that marks the session as recently opened.
+
+- With paint coalescing enabled, inactive terminals refresh streaming output
+  at up to 30 fps, including windows shown side by side. Selecting a terminal
+  restores its usual refresh rate.
+
+- Busy terminal panes create fewer temporary JavaScript objects by reusing
+  decoded cells while painting the live screen.
+
+- The browser processes small terminal updates with fewer calls to the
+  terminal core by checking for queued responses and changed settings in bulk.
+
+- The default terminal renderer skips redrawing identical plain-text rows
+  when an application repeatedly updates much of the screen.
+
+- The host processes short terminal updates with fewer allocations by
+  skipping checks for empty queues after each write.
+
+- The host spends less time checking plain terminal output and common ANSI
+  updates for mouse-mode changes.
+
+- Busy terminals create fewer temporary allocations on the host. The audio
+  filter now passes ordinary output through without copying each byte.
+
+- Busy terminals use less host memory. Removing a duplicate output buffer
+  saved about 4 MiB per terminal in a four-terminal benchmark with full replay
+  history. Scrollback and reconnect limits are unchanged.
+
+- Checking a terminal on a phone no longer saves an untouched workspace
+  when the phone goes into the background. Safe layout changes can apply
+  in place, and you can keep using terminals during a workspace conflict.
+- Brief reconnects are silent. Tessera checks the active terminal first,
+  keeps responsive sockets and offers a nonblocking retry during longer
+  outages. Settings diagnostics include the latest terminal recovery timings.
+  Refused phone sends keep the draft and a delayed Enter cannot follow a
+  terminal onto another connection.
+
 - A terminal link to `0.0.0.0` (as development servers listening on all
   interfaces print it) opens in a Browser window at `127.0.0.1`, like
   `localhost` links. Typing `0.0.0.0:PORT` in a Browser window works too.
@@ -816,9 +876,9 @@
 - Add typing prediction for slow connections. Typed characters appear at
   once, lightly underlined until the server's echo confirms them, instead of
   after a full round trip. **Auto** (default, under Settings → Terminal)
-  turns on once echoes take over 20 ms. Backspace is predicted too: it
-  withdraws a still-predicted character, or erases echoed text at the end of
-  the line. Settings → Diagnostics shows whether it is drawing and the
+  turns on when smoothed echo time exceeds 12 ms and turns off below 10 ms.
+  Backspace prediction withdraws a still-predicted character or erases echoed
+  text at the end of the line. Settings → Diagnostics shows whether it is drawing and the
   measured echo time. Nothing is shown where the program
   does not echo, such as password prompts, and the terminal's contents are
   never changed by a prediction.

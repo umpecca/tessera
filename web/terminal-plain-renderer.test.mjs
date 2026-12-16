@@ -1,3 +1,4 @@
+import { installTerminalViewportReader } from "./terminal-viewport.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -211,4 +212,94 @@ test("plain rows give Kitty images behind text their two layers", () => {
   assert.deepEqual(order.slice(0, 4), ["background", "kitty false", "original-background", "kitty true"],
     "row fill, under backgrounds, cell backgrounds, under text");
   assert.ok(order.indexOf("kitty true") < order.indexOf("text"), "before the text");
+});
+
+// Drive the viewport reader and the real plain painter together. Reuse the
+// same mutable cells between frames, like the Ghostty decoder's cell pool.
+function denseFixture() {
+  const { renderer, cell, calls } = fixture();
+  const cells = Array.from({ length: 10 }, () => ({ ...cell }));
+  const buffer = {
+    cols: 1, rows: cells.length, dirty: cells.length,
+    exports: { tessera_sixel_viewport_row() { return 1; } },
+    getViewport() { return cells; },
+    getLine(row) { return [this.getViewport()[row]]; },
+    isRowDirty(row) { return row < this.dirty; },
+    needsFullRedraw() { return this.full; },
+    viewportBufferPtr: 1, viewportBufferSize: 64, update() {},
+    parseCellsIntoPool() { this.cellPool = [cell]; },
+  };
+  renderer.lastCursorPosition = { y: 9 };
+  const proto = renderer.constructor.prototype;
+  proto.render = function(buffer) {
+    for (let row = 0; row < buffer.dirty; row++) this.renderLine(buffer.getLine(row), row, 1);
+  };
+  installTerminalViewportReader(renderer.constructor);
+  const paint = (...args) => {
+    calls.length = 0;
+    renderer.render(buffer, ...args);
+    return calls.filter(([kind]) => kind === "background").map(call => call[2] / renderer.metrics.height);
+  };
+  return { renderer, buffer, cells, paint, calls };
+}
+
+test("dense simple rows compare characters and both colors, excluding the previous cursor", () => {
+  const { renderer, cells, paint } = denseFixture();
+  assert.equal(paint().length, 10);
+  assert.deepEqual(paint(), [9]);
+  cells[1].codepoint++;
+  cells[3].fg_b++;
+  cells[6].bg_g++;
+  renderer.lastCursorPosition.y = 2;
+  assert.deepEqual([...new Set(paint())], [1, 3, 6, 9]);
+  assert.deepEqual([...new Set(paint())], [2]);
+  assert.equal(denseFixture().paint().length, 10);
+});
+
+test("full and sparse paints, graphics and overlays invalidate dense rows", () => {
+  const { renderer, buffer, paint } = denseFixture();
+  for (const args of [[true], [false, 1], [false, 0, {}, 1],
+    [false, 0, { sixelRenderer: { hadVisibleTiles: true } }]]) {
+    paint();
+    assert.deepEqual(paint(), [9]);
+    assert.equal(paint(...args).length, 10);
+    assert.equal(paint().length, 10);
+  }
+  for (const [target, key, value] of [[buffer, "full", true], [renderer, "hoveredHyperlinkId", 2],
+    [renderer, "selectionManager", { hasSelection: () => true }], [renderer, "tesseraSearchRows", new Set([12])],
+    [buffer.exports, "tessera_sixel_image_count", () => 1]]) {
+    target[key] = value;
+    assert.equal(paint().length, 10);
+    delete target[key];
+    assert.equal(paint().length, 10);
+  }
+  buffer.dirty = 1;
+  assert.deepEqual(paint(), [0]);
+  buffer.dirty = 10;
+  assert.equal(paint().length, 10);
+  renderer.fontSize++;
+  assert.equal(paint().length, 10);
+  renderer.theme.background = "#000000";
+  assert.equal(paint().length, 10);
+});
+
+test("complex cells, errors and very large grids cannot leave reusable rows", () => {
+  const { renderer, cells, buffer, paint, calls } = denseFixture();
+  paint();
+  cells[1].codepoint = 0x754c;
+  paint();
+  assert.ok(calls.some(([kind, , row]) => kind === "fallback" && row === 1));
+  cells[1].codepoint = 65;
+  assert.equal(paint().length, 10);
+  const fill = renderer.ctx.fillText;
+  renderer.ctx.fillText = () => { throw new Error("paint failed"); };
+  assert.throws(paint, /paint failed/);
+  renderer.ctx.fillText = fill;
+  assert.equal(paint().length, 10);
+  setPlainRendererEnabled(renderer, false);
+  assert.equal(renderer.tesseraPlainRows, null);
+  setPlainRendererEnabled(renderer, true);
+  buffer.rows = 32769;
+  paint();
+  assert.equal(renderer.tesseraPlainRows, null);
 });

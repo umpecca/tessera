@@ -67,8 +67,30 @@ func (a *API) sessions(w http.ResponseWriter, r *http.Request, userID, sessionID
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
+		// Load before updating recency so a failed load leaves the old session first.
+		var workspace *store.Workspace
+		if r.URL.Query().Get("workspace") == "1" {
+			owner, err := a.Store.SessionOwner(r.Context(), sessionID)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if owner != userID {
+				writeError(w, http.StatusNotFound, "session not found")
+				return
+			}
+			workspace, err = a.Store.LoadWorkspace(r.Context(), sessionID)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		}
 		if err := a.Store.ActivateSession(r.Context(), userID, sessionID); err != nil {
 			writeStoreError(w, err)
+			return
+		}
+		if workspace != nil {
+			writeJSON(w, http.StatusOK, workspace)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

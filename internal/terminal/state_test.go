@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func stateSession(t *testing.T) (*ManagedSession, *writeTestPTY) {
+func stateSession(t testing.TB) (*ManagedSession, *writeTestPTY) {
 	t.Helper()
 	core, err := terminalcore.New(80, 24)
 	if err != nil {
@@ -19,16 +19,15 @@ func stateSession(t *testing.T) (*ManagedSession, *writeTestPTY) {
 	t.Cleanup(core.Close)
 	pty := &writeTestPTY{}
 	s := &ManagedSession{core: core, session: &Session{pty: pty}, epoch: "test-shell", cols: 80, rows: 24, cellWidth: 8, cellHeight: 16, subscribers: map[*subscriber]struct{}{}}
-	s.scrollback.limit = defaultScrollbackLimit
 	return s, pty
 }
 
 func TestHiddenAttachmentSkipsSnapshotAndKeepsHostRepliesAndVisibleClientsLive(t *testing.T) {
 	s, pty := stateSession(t)
 	s.publish(bytes.Repeat([]byte("retained text\r\n"), 1000))
-	hidden := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	hidden := s.subscribe(Cursor{OutputPaused: true})
 	defer hidden.Unsubscribe()
-	visible := s.subscribe(Cursor{Protocol: StateProtocol})
+	visible := s.subscribe(Cursor{})
 	defer visible.Unsubscribe()
 	if hidden.Err != nil || len(hidden.Snapshot) != 0 || len(hidden.Replay) != 0 || hidden.Reset {
 		t.Fatalf("hidden attachment built state: %+v", hidden)
@@ -68,7 +67,7 @@ func TestHiddenAttachmentSkipsSnapshotAndKeepsHostRepliesAndVisibleClientsLive(t
 
 func TestPausingClearsQueuedOutputAndRetainsExitNotice(t *testing.T) {
 	s, _ := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol})
+	a := s.subscribe(Cursor{})
 	defer a.Unsubscribe()
 	for i := 0; i < 100; i++ {
 		s.publish([]byte("queued build output\r\n"))
@@ -106,7 +105,7 @@ func TestPausingClearsQueuedOutputAndRetainsExitNotice(t *testing.T) {
 func TestRevealSnapshotsChangedStateAndResumesAnUnchangedView(t *testing.T) {
 	s, _ := stateSession(t)
 	s.publish([]byte("before hiding\r\n"))
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch,
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch,
 		Sequence: s.sequence, Offset: s.published, SnapshotIfChanged: true}
 	idle := s.subscribe(cursor)
 	defer idle.Unsubscribe()
@@ -133,7 +132,7 @@ func TestRevealSnapshotsChangedStateAndResumesAnUnchangedView(t *testing.T) {
 }
 
 func TestPauseUnsubscribeAndExitAreSafeWhenTheyRace(t *testing.T) {
-	session := newTestSession(1 << 20)
+	session, _ := stateSession(t)
 	a := session.subscribe(Cursor{})
 	var workers sync.WaitGroup
 	for i := 0; i < 20; i++ {
@@ -151,9 +150,9 @@ func TestPauseUnsubscribeAndExitAreSafeWhenTheyRace(t *testing.T) {
 
 func TestPausedAttachmentSkipsSixteenMiBWhileAVisibleClientReceivesIt(t *testing.T) {
 	s, _ := stateSession(t)
-	hidden := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	hidden := s.subscribe(Cursor{OutputPaused: true})
 	defer hidden.Unsubscribe()
-	visible := s.subscribe(Cursor{Protocol: StateProtocol})
+	visible := s.subscribe(Cursor{})
 	defer visible.Unsubscribe()
 	const chunks = 256
 	payload := bytes.Repeat([]byte("\rbuild123456789\r"), 4096) // 64 KiB progress updates.
@@ -199,7 +198,7 @@ func TestPausedAttachmentSkipsSixteenMiBWhileAVisibleClientReceivesIt(t *testing
 		t.Fatal("paused attachment received hidden output")
 	default:
 	}
-	resumed := s.subscribe(Cursor{Protocol: StateProtocol, SnapshotIfChanged: true, Core: terminalcore.Compatibility,
+	resumed := s.subscribe(Cursor{SnapshotIfChanged: true, Core: terminalcore.Compatibility,
 		Epoch: visible.Epoch, Sequence: visible.Sequence, Offset: visible.Offset})
 	defer resumed.Unsubscribe()
 	if !resumed.Reset || len(resumed.Replay) != 0 || len(resumed.Snapshot) == 0 || resumed.Sequence != s.sequence || resumed.Offset != s.published {
@@ -220,7 +219,7 @@ func nextState(t *testing.T, a *Attachment) []byte {
 func TestStateSnapshotAndLiveOrdering(t *testing.T) {
 	s, _ := stateSession(t)
 	s.publish([]byte("before\x1bPq#1;2;100;0;0!8"))
-	a := s.subscribe(Cursor{Protocol: StateProtocol})
+	a := s.subscribe(Cursor{})
 	defer a.Unsubscribe()
 	if a.Err != nil || !a.Reset || !bytes.HasPrefix(a.Snapshot, []byte("TSS6")) {
 		t.Fatalf("snapshot: %+v", a)
@@ -236,7 +235,7 @@ func TestStateSnapshotAndLiveOrdering(t *testing.T) {
 	if binary.LittleEndian.Uint64(output[1:]) != a.Sequence+1 || binary.LittleEndian.Uint64(geometry[1:]) != a.Sequence+2 {
 		t.Fatal("snapshot/live gap")
 	}
-	resume := s.subscribe(Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: a.Epoch, Sequence: a.Sequence, Offset: a.Offset})
+	resume := s.subscribe(Cursor{Core: terminalcore.Compatibility, Epoch: a.Epoch, Sequence: a.Sequence, Offset: a.Offset})
 	defer resume.Unsubscribe()
 	if resume.Reset || !bytes.Equal(resume.Replay, append(output, geometry...)) {
 		t.Fatal("ordered replay differs from live events")
@@ -245,9 +244,9 @@ func TestStateSnapshotAndLiveOrdering(t *testing.T) {
 
 func TestStateAttachmentRetentionAndForcedFreshSnapshot(t *testing.T) {
 	s, _ := stateSession(t)
-	s.scrollback.limit = 128
+	s.replayLimit = 128
 	s.publish([]byte("screen state"))
-	cursor := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
+	cursor := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
 	resume := s.subscribe(cursor)
 	defer resume.Unsubscribe()
 	if resume.Reset || resume.RetainedOutputBytes != 128 {
@@ -255,7 +254,7 @@ func TestStateAttachmentRetentionAndForcedFreshSnapshot(t *testing.T) {
 	}
 	// Backlog recovery omits the resume cursor. Even while that cursor is
 	// retained, the host must send a fresh snapshot of the same running shell.
-	fresh := s.subscribe(Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility})
+	fresh := s.subscribe(Cursor{Core: terminalcore.Compatibility})
 	defer fresh.Unsubscribe()
 	if !fresh.Reset || fresh.Err != nil || len(fresh.Snapshot) == 0 || len(fresh.Replay) != 0 {
 		t.Fatalf("fresh attachment reset=%v snapshot=%d replay=%d err=%v", fresh.Reset, len(fresh.Snapshot), len(fresh.Replay), fresh.Err)
@@ -263,18 +262,18 @@ func TestStateAttachmentRetentionAndForcedFreshSnapshot(t *testing.T) {
 	if fresh.Epoch != resume.Epoch || fresh.Sequence != cursor.Sequence || fresh.Offset != cursor.Offset || fresh.RetainedOutputBytes != 128 {
 		t.Fatal("snapshot changed the shell or attachment cutoff")
 	}
-	s.scrollback.limit = 0
+	s.replayLimit = 0
 	fallback := s.subscribe(cursor)
 	defer fallback.Unsubscribe()
-	if fallback.RetainedOutputBytes != defaultScrollbackLimit {
+	if fallback.RetainedOutputBytes != defaultReplayLimit {
 		t.Fatalf("fallback retention = %d", fallback.RetainedOutputBytes)
 	}
 }
 func TestStateRepliesOnceAndClipboardOnlyLive(t *testing.T) {
 	s, pty := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol})
+	a := s.subscribe(Cursor{})
 	defer a.Unsubscribe()
-	b := s.subscribe(Cursor{Protocol: StateProtocol})
+	b := s.subscribe(Cursor{})
 	defer b.Unsubscribe()
 	s.publish([]byte("\x1b[c\x1b[6n\x1b]52;c;aGVsbG8=\x07"))
 	if got := pty.String(); got != "\x1b[?62;4c\x1b[1;1R" {
@@ -287,7 +286,7 @@ func TestStateRepliesOnceAndClipboardOnlyLive(t *testing.T) {
 			t.Fatalf("clipboard %q", effect)
 		}
 	}
-	replay := s.subscribe(Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: a.Epoch, Sequence: a.Sequence, Offset: a.Offset})
+	replay := s.subscribe(Cursor{Core: terminalcore.Compatibility, Epoch: a.Epoch, Sequence: a.Sequence, Offset: a.Offset})
 	defer replay.Unsubscribe()
 	data := replay.Replay
 	for len(data) > 0 {
@@ -297,7 +296,7 @@ func TestStateRepliesOnceAndClipboardOnlyLive(t *testing.T) {
 		}
 		data = data[StateFrameHeader+n:]
 	}
-	fresh := s.subscribe(Cursor{Protocol: StateProtocol})
+	fresh := s.subscribe(Cursor{})
 	defer fresh.Unsubscribe()
 	if fresh.Err != nil {
 		t.Fatal(fresh.Err)
@@ -309,7 +308,7 @@ func TestStateRepliesOnceAndClipboardOnlyLive(t *testing.T) {
 func TestStateFallbackAfterReplayEviction(t *testing.T) {
 	s, _ := stateSession(t)
 	s.publish([]byte("\x1bPq#1;2;100;0;0!8~\x1b\\"))
-	old := Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
+	old := Cursor{Core: terminalcore.Compatibility, Epoch: s.epoch, Sequence: s.sequence, Offset: s.published}
 	output := bytes.Repeat([]byte("\x1b[0m"), 2048)
 	for i := 0; i < 513; i++ {
 		s.publish(output)
@@ -319,7 +318,7 @@ func TestStateFallbackAfterReplayEviction(t *testing.T) {
 	if !a.Reset || a.Err != nil || len(a.Snapshot) == 0 {
 		t.Fatalf("snapshot fallback failed: %v", a.Err)
 	}
-	if s.stateBytes > defaultScrollbackLimit {
+	if s.stateBytes > defaultReplayLimit {
 		t.Fatal("replay exceeds budget")
 	}
 	if a.Sequence != s.sequence || a.Offset != s.published {
@@ -329,9 +328,9 @@ func TestStateFallbackAfterReplayEviction(t *testing.T) {
 
 func TestImageControlsSharedAndReplayed(t *testing.T) {
 	s, pty := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol})
+	a := s.subscribe(Cursor{})
 	defer a.Unsubscribe()
-	b := s.subscribe(Cursor{Protocol: StateProtocol})
+	b := s.subscribe(Cursor{})
 	defer b.Unsubscribe()
 	budget, markers := 16, false
 	if err := s.ConfigureImages(&budget, nil); err != nil {
@@ -358,7 +357,7 @@ func TestImageControlsSharedAndReplayed(t *testing.T) {
 	if err != nil || gotBudget != 16 || gotMarkers {
 		t.Fatalf("partial settings lost: %d %v %v", gotBudget, gotMarkers, err)
 	}
-	resume := s.subscribe(Cursor{Protocol: StateProtocol, Core: terminalcore.Compatibility, Epoch: a.Epoch, Sequence: a.Sequence, Offset: a.Offset})
+	resume := s.subscribe(Cursor{Core: terminalcore.Compatibility, Epoch: a.Epoch, Sequence: a.Sequence, Offset: a.Offset})
 	defer resume.Unsubscribe()
 	if resume.Reset || !bytes.Equal(resume.Replay, recorded) {
 		t.Fatal("image control replay differs")
@@ -389,17 +388,17 @@ func TestOutputTimingRecordsReadAndQueueTimes(t *testing.T) {
 
 func TestJoiningASharedSessionLeavesItsSizeToTheBrowserInUse(t *testing.T) {
 	s, _ := stateSession(t)
-	first := s.join(Cursor{Protocol: StateProtocol}, 120, 40)
+	first := s.join(Cursor{}, 120, 40)
 	if s.cols != 120 || s.rows != 40 {
 		t.Fatalf("sole browser size = %dx%d, want 120x40", s.cols, s.rows)
 	}
-	second := s.join(Cursor{Protocol: StateProtocol}, 70, 50)
+	second := s.join(Cursor{}, 70, 50)
 	if s.cols != 120 || s.rows != 40 {
 		t.Fatalf("joining browser took the size: %dx%d", s.cols, s.rows)
 	}
 	second.Unsubscribe()
 	first.Unsubscribe()
-	defer s.join(Cursor{Protocol: StateProtocol}, 90, 30).Unsubscribe()
+	defer s.join(Cursor{}, 90, 30).Unsubscribe()
 	if s.cols != 90 || s.rows != 30 {
 		t.Fatalf("reattaching sole browser size = %dx%d, want 90x30", s.cols, s.rows)
 	}

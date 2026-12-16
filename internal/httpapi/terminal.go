@@ -86,6 +86,7 @@ type terminalAttachMessage struct {
 	Protocol            int    `json:"protocol"`
 	Core                string `json:"core"`
 	Sequence            uint64 `json:"sequence"`
+	ReplayBytes         int    `json:"replayBytes"`
 	SnapshotBytes       int    `json:"snapshotBytes"`
 	RetainedOutputBytes int    `json:"retainedOutputBytes"`
 	Cols                int    `json:"cols"`
@@ -97,22 +98,17 @@ type terminalAttachMessage struct {
 	Host string `json:"host,omitempty"`
 }
 
-// terminalResumeCursor reads what the client says it already holds. A client
-// that says nothing — an old build, or a pane opening for the first time —
-// asks for the whole scrollback, which is what it used to get every time.
+// Protocol and core compatibility are checked before attaching. Without a
+// matching applied cursor the server sends a snapshot.
 func terminalResumeCursor(r *http.Request) terminal.Cursor {
-	if r.URL.Query().Get("protocol") == "2" {
-		sequence, _ := strconv.ParseUint(r.URL.Query().Get("resumeSequence"), 10, 64)
-		offset, _ := strconv.ParseInt(r.URL.Query().Get("resumeOffset"), 10, 64)
-		return terminal.Cursor{Protocol: terminal.StateProtocol, Core: r.URL.Query().Get("core"), Epoch: r.URL.Query().Get("resumeEpoch"), Sequence: sequence, Offset: offset,
-			OutputPaused: r.URL.Query().Get("outputPaused") == "1", SnapshotIfChanged: r.URL.Query().Get("snapshotIfChanged") == "1",
-			CatchUpReplay: r.URL.Query().Get("catchUpReplay") == "1", Watch: r.URL.Query().Get("watch") == "1"}
+	q := r.URL.Query()
+	sequence, _ := strconv.ParseUint(q.Get("resumeSequence"), 10, 64)
+	offset, _ := strconv.ParseInt(q.Get("resumeOffset"), 10, 64)
+	return terminal.Cursor{
+		Core: q.Get("core"), Epoch: q.Get("resumeEpoch"), Sequence: sequence, Offset: offset,
+		OutputPaused: q.Get("outputPaused") == "1", SnapshotIfChanged: q.Get("snapshotIfChanged") == "1",
+		CatchUpReplay: q.Get("catchUpReplay") == "1", Watch: q.Get("watch") == "1",
 	}
-	offset, err := strconv.ParseInt(r.URL.Query().Get("resumeOffset"), 10, 64)
-	if err != nil || offset < 0 {
-		return terminal.Cursor{}
-	}
-	return terminal.Cursor{Epoch: r.URL.Query().Get("resumeEpoch"), Offset: offset}
 }
 
 func (a *API) terminalSession(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +221,7 @@ func (a *API) terminalSession(w http.ResponseWriter, r *http.Request) {
 				Offset:   attachment.Offset,
 				Reset:    attachment.Reset,
 				Protocol: attachment.Protocol, Core: attachment.Core, Sequence: attachment.Sequence,
-				SnapshotBytes: len(attachment.Snapshot), Cols: attachment.Cols, Rows: attachment.Rows,
+				ReplayBytes: len(attachment.Replay), SnapshotBytes: len(attachment.Snapshot), Cols: attachment.Cols, Rows: attachment.Rows,
 				RetainedOutputBytes: attachment.RetainedOutputBytes,
 				CellWidth:           attachment.CellWidth, CellHeight: attachment.CellHeight,
 				Host: terminalHostName(),
@@ -235,21 +231,16 @@ func (a *API) terminalSession(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		for offset := 0; offset < len(attachment.Snapshot); offset += 64 * 1024 {
-			if outputPaused.Load() {
-				break
-			}
-			end := min(offset+64*1024, len(attachment.Snapshot))
-			frame := terminal.StateFrame(terminal.StateSnapshot, attachment.Sequence, attachment.Offset, attachment.Snapshot[offset:end])
+		err = attachment.WriteSnapshotFrames(outputPaused.Load, func(frame []byte) error {
 			writeMu.Lock()
-			var err error
-			if !outputPaused.Load() {
-				err = writeTerminalBinary(conn, frame)
+			defer writeMu.Unlock()
+			if outputPaused.Load() {
+				return nil
 			}
-			writeMu.Unlock()
-			if err != nil {
-				return
-			}
+			return writeTerminalBinary(conn, frame)
+		})
+		if err != nil {
+			return
 		}
 		if len(attachment.Replay) > 0 {
 			writeMu.Lock()
@@ -376,7 +367,15 @@ func (a *API) terminalSession(w http.ResponseWriter, r *http.Request) {
 				_, _ = session.Write(payload)
 				continue
 			}
-			if message.Type == "mouse" {
+			if message.Type == "ping" && len(message.ID) <= 32 {
+				// Serialize with output so a pong also confirms the writer is live.
+				writeMu.Lock()
+				err := conn.WriteJSON(map[string]string{"type": "pong", "id": message.ID})
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			} else if message.Type == "mouse" {
 				_, _ = session.WriteMouse([]byte(message.Data))
 			} else if message.Type == "focus" {
 				attachment.SetFocus(message.Focused)

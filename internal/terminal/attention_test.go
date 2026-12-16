@@ -19,9 +19,9 @@ func readAlerts(attachment *Attachment) []Alert {
 
 func TestAlertsReachPausedBrowsersAndWaitUntilSeen(t *testing.T) {
 	s, _ := stateSession(t)
-	paused := s.subscribe(Cursor{Protocol: StateProtocol, OutputPaused: true})
+	paused := s.subscribe(Cursor{OutputPaused: true})
 	defer paused.Unsubscribe()
-	visible := s.subscribe(Cursor{Protocol: StateProtocol})
+	visible := s.subscribe(Cursor{})
 	defer visible.Unsubscribe()
 
 	s.publish([]byte("\x07\x1b]777;notify;Build;Done\x07\x1b]9;Tests passed\x1b\\"))
@@ -60,7 +60,7 @@ func TestAlertsReachPausedBrowsersAndWaitUntilSeen(t *testing.T) {
 
 func TestAlertsAreRateLimited(t *testing.T) {
 	s, _ := stateSession(t)
-	attachment := s.subscribe(Cursor{Protocol: StateProtocol})
+	attachment := s.subscribe(Cursor{})
 	defer attachment.Unsubscribe()
 	start := time.Now()
 	for i := range 3 {
@@ -92,8 +92,8 @@ func TestAlertsAreRateLimited(t *testing.T) {
 
 func TestFocusReportsFollowAnyBrowserFocused(t *testing.T) {
 	s, pty := stateSession(t)
-	first := s.subscribe(Cursor{Protocol: StateProtocol})
-	second := s.subscribe(Cursor{Protocol: StateProtocol})
+	first := s.subscribe(Cursor{})
+	second := s.subscribe(Cursor{})
 	defer second.Unsubscribe()
 
 	first.SetFocus(true)
@@ -117,7 +117,7 @@ func TestFocusReportsFollowAnyBrowserFocused(t *testing.T) {
 	focusLeaveDelay = 50 * time.Millisecond
 	t.Cleanup(func() { focusLeaveDelay = 500 * time.Millisecond })
 	first.Unsubscribe()
-	replacement := s.subscribe(Cursor{Protocol: StateProtocol})
+	replacement := s.subscribe(Cursor{})
 	replacement.SetFocus(true)
 	time.Sleep(150 * time.Millisecond)
 	if pty.String() != "\x1b[I\x1b[O\x1b[I" {

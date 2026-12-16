@@ -1,6 +1,6 @@
 # Task 297: Connection speed test
 
-Status: proposed (2026-11-26).
+Status: complete (2026-12-16).
 
 ## Request
 
@@ -10,7 +10,7 @@ link or reverse proxy).
 
 ## Scope
 
-- Server (`internal/httpapi`, new `speed_test.go`), behind the normal auth gate:
+- Server (`internal/httpapi`, `speed.go` and `speed_test.go`), behind the normal auth gate:
   - `GET /api/speed-test/ping`: tiny `no-store` response for HTTP round-trip time.
   - `GET /api/speed-test/download?bytes=N`: incompressible `application/octet-stream`
     payload, capped (64 MiB), `no-store`, never gzipped.
@@ -31,25 +31,31 @@ link or reverse proxy).
 - Pure measurement logic (statistics, ramp sizing, Mbit/s) goes in a testable module.
 - Out of scope: continuous background monitoring, per-pane RDP/VNC stats (they
   already exist), and saving results history on the server.
-- Approval: pending.
+- Approval recorded from the user’s direct request to implement Task 297.
 
 ## Acceptance criteria
 
-- [ ] The palette command opens a dialog that runs latency, download and upload tests and shows the results.
-- [ ] Download responses are not gzip-compressed or cached; the size cap is enforced.
-- [ ] Upload is capped and reports the bytes received.
-- [ ] WebSocket echo latency is measured; a WebSocket failure is reported without breaking the other results.
-- [ ] The test can be cancelled; results can be copied as text.
-- [ ] Endpoints require the same authentication as the rest of `/api`.
-- [ ] Docs and CHANGELOG are updated.
+- [x] The palette command opens a dialog that runs latency, download and upload tests and shows the results.
+- [x] Download responses are not gzip-compressed or cached; the size cap is enforced.
+- [x] Upload is capped and reports the bytes received.
+- [x] WebSocket echo latency is measured; a WebSocket failure is reported without breaking the other results.
+- [x] The test can be cancelled; results can be copied as text.
+- [x] Endpoints require the same authentication as the rest of `/api`.
+- [x] Docs and CHANGELOG are updated.
 
 ## Verification
 
-- `go test ./internal/httpapi/` with new tests for the endpoints (caps, headers, no gzip, echo, auth).
-- `node --test web/speed-test.test.mjs web/command-palette.test.mjs`.
-- `go vet ./...`, `npm run build:web`.
-- Manual check in a real browser against a running server (pending unless performed).
+- `go test ./internal/httpapi/ ./web` passed with local loopback permitted. Tests cover auth, origin checks, cache and encoding headers, limits, uploads with unknown length, text and binary echoes and embedded assets.
+- `node --test web/speed-test.test.mjs web/command-palette.test.mjs` passed 11 tests. `node --test web/*.test.mjs` passed all 1,198 tests.
+- `go vet ./...`, `npm run build:web`, `go build -o <temporary server> ./cmd/tessera` and `git diff --check` passed.
+- Playwright ran headless Chromium and WebKit against an isolated local server with embedded assets. Opened the palette, ran all four measurements, observed copy success, cancelled a rerun and closed with Escape. Checked for horizontal overflow at 375 px. With the speed-test socket deliberately blocked, both browsers showed a WebSocket error and retained HTTP and both throughput measurements.
+- No physical iPad, live cellular, Tailscale or external proxy testing. Browser localhost results include browser and server overhead and do not measure WAN capacity.
 
 ## Implementation notes
 
--
+- Palette command ST opens a shared dialog with an explicit Start Test button and a warning about metered data. The maximum ramp is 64 KiB, 256 KiB, 1 MiB, 4 MiB, 16 MiB and 64 MiB per direction, about 171 MiB total plus overhead. Once the next transfer can target two seconds, estimate its size and use that final measurement.
+- Jitter is the mean absolute difference between successive round trips. The report includes protocol when Resource Timing exposes it. Cancellation aborts fetch and closes the echo socket. The clipboard uses Tessera's existing bridge.
+- Registered routes under the normal API gate. Production handlers live in speed.go because Go reserves files ending in _test.go for tests. Downloads stream random data. Uploads are discarded and return byte count and receive time. The echo connection enforces origin, message size and lifetime limits.
+- Updated docs/remote-access.md and CHANGELOG.md. No server-side result storage or background measurements.
+- Release preflight caught a mismatch in TestValidationAndBuiltInCodeParity. Added ST to the explicit server list. The S prefix already prevented a conflicting custom code.
+- After the correction, `go test ./internal/shortcuts`, `go test ./...` and `git diff --check` passed. The release JavaScript suite passed all 1,286 tests and `npm run verify:terminal-core` matched the bundled WASM.

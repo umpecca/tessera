@@ -146,25 +146,42 @@ test("standard rendering avoids timing work until metrics are requested", () => 
 });
 
 function coalescingScheduler() {
+  let timer = null;
   let clock = 0;
   const frames = [];
   const scheduler = new TerminalRenderScheduler({
+    setTimer(callback, delay) {
+      assert.equal(timer, null);
+      timer = { callback, due: clock + delay };
+      return timer;
+    },
+    clearTimer(id) { assert.equal(timer, id); timer = null; },
     requestFrame(callback) { frames.push(callback); return frames.length; },
     cancelFrame() {},
     now: () => clock,
   });
   return {
     scheduler,
-    advance(ms) { clock += ms; },
+    frames,
+    hasTimer: () => timer !== null,
+    advance(ms) {
+      clock += ms;
+      if (timer && timer.due <= clock) {
+        const { callback } = timer;
+        timer = null;
+        callback();
+      }
+    },
     flushFrame() { const callback = frames.shift(); assert.ok(callback, "expected a frame"); callback(clock); },
   };
 }
 
-test("paint coalescing waits for output to go quiet before painting", () => {
+test("active paint coalescing waits for output to go quiet before painting", () => {
   const { scheduler, advance, flushFrame } = coalescingScheduler();
   const terminal = { paintCoalescing: true };
   let renders = 0;
   scheduler.register(terminal, () => { renders++; });
+  scheduler.setActive(terminal, true);
   flushFrame();
   assert.equal(renders, 1);
 
@@ -179,11 +196,12 @@ test("paint coalescing waits for output to go quiet before painting", () => {
   assert.equal(renders, 2, "paints once output has been quiet");
 });
 
-test("paint coalescing never holds continuous output past the cap", () => {
+test("active paint coalescing never holds continuous output past the cap", () => {
   const { scheduler, advance, flushFrame } = coalescingScheduler();
   const terminal = { paintCoalescing: true };
   let renders = 0;
   scheduler.register(terminal, () => { renders++; });
+  scheduler.setActive(terminal, true);
   flushFrame();
   for (let elapsed = 0; elapsed < 14; elapsed += 2) {
     scheduler.noteOutput(terminal);
@@ -391,4 +409,179 @@ test("a deferred FPS-capped pane advances its paint deadline only when it render
   assert.deepEqual(paints, ["active", "background"]);
   background.interactivePaintUntil = 170; flushFrame();
   assert.deepEqual(paints, ["active", "background", "background"], "typing bypasses the cap after a deferral");
+});
+
+test("inactive output coalesces without losing the last paint or keeping an idle loop", () => {
+  let latest = 0;
+  const { scheduler, flushFrame, frames, advance, hasTimer } = coalescingScheduler();
+  const terminal = { paintCoalescing: true };
+  const paints = [];
+  scheduler.register(terminal, () => paints.push(latest));
+  flushFrame();
+  for (let i = 1; i <= 3; i++) {
+    latest = i;
+    scheduler.noteOutput(terminal);
+    advance(8);
+    assert.equal(frames.length, 0);
+    assert.ok(hasTimer());
+  }
+  assert.deepEqual(paints, [0]);
+  advance(9);
+  flushFrame();
+  assert.deepEqual(paints, [0, 3]);
+  assert.equal(frames.length, 0);
+  assert.ok(!hasTimer());
+  advance(7);
+  scheduler.request(terminal);
+  flushFrame();
+  assert.deepEqual(paints, [0, 3, 3], "ordinary redraws remain uncapped");
+});
+
+test("pending inactive output promptly follows activation, interaction and recovery", () => {
+  for (const change of ["active", "typing", "disabled", "full", "recovery"]) {
+    const { scheduler, advance, flushFrame } = coalescingScheduler();
+    const terminal = { paintCoalescing: true };
+    let paints = 0;
+    scheduler.register(terminal, () => paints++);
+    flushFrame();
+    scheduler.noteOutput(terminal);
+    advance(8);
+    assert.equal(paints, 1);
+    if (change === "active") scheduler.setActive(terminal, true);
+    if (change === "typing") terminal.interactivePaintUntil = 100;
+    if (change === "disabled") terminal.paintCoalescing = false;
+    if (change === "full") terminal.fullRedrawPending = true;
+    if (change === "recovery") terminal.onRecoveryPaint = () => {};
+    if (change === "typing") scheduler.wakePending(terminal);
+    else if (change !== "active") scheduler.request(terminal);
+    advance(8); flushFrame();
+    assert.equal(paints, 2, change);
+  }
+});
+
+test("side-by-side continuous output follows the active pane at 60 and 120 Hz", () => {
+  for (const hz of [60, 120]) {
+    let now = 0;
+    const { scheduler, flushFrame } = testScheduler({ now: () => now });
+    const a = { paintCoalescing: true }, b = { paintCoalescing: true };
+    let left = 0, right = 0;
+    scheduler.register(a, () => left++);
+    scheduler.register(b, () => right++);
+    scheduler.setActive(a, true);
+    flushFrame();
+    for (const active of [a, b]) {
+      scheduler.setActive(active, true);
+      left = right = 0;
+      for (let i = 0; i < hz; i++) {
+        scheduler.noteOutput(a);
+        scheduler.noteOutput(b);
+        now += 1000 / hz;
+        flushFrame();
+      }
+      assert.deepEqual([left, right], active === a ? [hz, 30] : [30, hz]);
+    }
+  }
+});
+
+test("background output shares a wakeup and a later write can replace it", () => {
+  const { scheduler, advance, frames, flushFrame, hasTimer } = coalescingScheduler();
+  const a = { paintCoalescing: true }, b = { paintCoalescing: true };
+  const paints = [];
+  scheduler.register(a, () => paints.push("a"));
+  scheduler.register(b, () => paints.push("b"));
+  flushFrame();
+  advance(4);
+  scheduler.noteOutput(a);
+  scheduler.noteOutput(b);
+  assert.ok(hasTimer());
+  assert.equal(frames.length, 0);
+  advance(19);
+  scheduler.noteOutput(b);
+  assert.ok(!hasTimer());
+  assert.equal(frames.length, 1);
+  advance(10);
+  flushFrame();
+  assert.deepEqual(paints, ["a", "b", "a", "b"]);
+  assert.equal(frames.length, 0);
+});
+
+test("hidden, disabled and unregistered panes leave no wakeups", () => {
+  for (const action of ["pause", "disable", "unregister"]) {
+    const { scheduler, advance, frames, flushFrame, hasTimer } = coalescingScheduler();
+    const pane = { paintCoalescing: true };
+    scheduler.register(pane, () => {});
+    flushFrame();
+    scheduler.noteOutput(pane);
+    assert.ok(hasTimer());
+    if (action === "pause") scheduler.setPaused(pane, true);
+    if (action === "disable") scheduler.setEnabled(false);
+    if (action === "unregister") scheduler.unregister(pane);
+    assert.ok(!hasTimer());
+    advance(40);
+    assert.equal(frames.length, 0);
+  }
+});
+
+test("active echoes and continuous renders preempt a background timer", () => {
+  for (const continuous of [true, false]) {
+    const { scheduler, advance, flushFrame, hasTimer } = coalescingScheduler();
+    const active = { paintCoalescing: true }, background = { paintCoalescing: true };
+    let paints = 0;
+    scheduler.register(active, () => paints++);
+    scheduler.register(background, () => {});
+    scheduler.setActive(active, true);
+    flushFrame();
+    scheduler.noteOutput(background);
+    assert.ok(hasTimer());
+    if (continuous) scheduler.setContinuous(active, true);
+    else scheduler.noteOutput(active);
+    assert.ok(!hasTimer());
+    advance(8);
+    flushFrame();
+    assert.equal(paints, 2);
+    assert.equal(hasTimer(), !continuous);
+  }
+});
+
+test("background-only streams keep 30 fps with fewer callbacks at 60 and 120 Hz", () => {
+  for (const hz of [60, 120]) {
+    const { scheduler, advance, frames, flushFrame } = coalescingScheduler();
+    const pane = { paintCoalescing: true };
+    let draws = 0, callbacks = 0;
+    scheduler.register(pane, () => draws++);
+    flushFrame();
+    for (let i = 0; i < hz; i++) {
+      advance(1000 / hz - 4);
+      scheduler.noteOutput(pane);
+      advance(4);
+      if (frames.length) {
+        flushFrame();
+        callbacks++;
+      }
+    }
+    assert.equal(draws, 31);
+    assert.ok(callbacks < hz);
+  }
+});
+
+test("first output after idle preempts another pane's later deadline", () => {
+  const { scheduler, advance, flushFrame, hasTimer } = coalescingScheduler();
+  const idle = { paintCoalescing: true }, busy = { paintCoalescing: true };
+  const paints = [];
+  scheduler.register(idle, () => paints.push("idle"));
+  flushFrame();
+  advance(100);
+  scheduler.register(busy, () => paints.push("busy"));
+  flushFrame();
+  scheduler.noteOutput(busy);
+  assert.ok(hasTimer());
+  scheduler.noteOutput(idle);
+  assert.ok(!hasTimer());
+  advance(8);
+  flushFrame();
+  assert.deepEqual(paints, ["idle", "busy", "idle"]);
+  assert.ok(hasTimer());
+  advance(25);
+  flushFrame();
+  assert.deepEqual(paints, ["idle", "busy", "idle", "busy"]);
 });

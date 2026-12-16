@@ -100,7 +100,15 @@ type stateEvent struct {
 }
 
 func StateFrame(kind byte, sequence uint64, offset int64, data []byte) []byte {
-	frame := make([]byte, StateFrameHeader+len(data))
+	return encodeStateFrame(nil, kind, sequence, offset, data)
+}
+
+func encodeStateFrame(frame []byte, kind byte, sequence uint64, offset int64, data []byte) []byte {
+	size := StateFrameHeader + len(data)
+	if cap(frame) < size {
+		frame = make([]byte, size)
+	}
+	frame = frame[:size]
 	frame[0] = kind
 	binary.LittleEndian.PutUint64(frame[1:], sequence)
 	binary.LittleEndian.PutUint64(frame[9:], uint64(offset))
@@ -109,24 +117,45 @@ func StateFrame(kind byte, sequence uint64, offset int64, data []byte) []byte {
 	return frame
 }
 
+// WriteSnapshotFrames sends the attachment's snapshot in order. The writer
+// must finish using each frame before returning.
+func (a *Attachment) WriteSnapshotFrames(paused func() bool, write func([]byte) error) error {
+	const chunkSize = 64 * 1024
+	var frame []byte
+	for offset := 0; offset < len(a.Snapshot); offset += chunkSize {
+		if paused() {
+			break
+		}
+		end := min(offset+chunkSize, len(a.Snapshot))
+		frame = encodeStateFrame(frame, StateSnapshot, a.Sequence, a.Offset, a.Snapshot[offset:end])
+		if err := write(frame); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// One budget bounds both retained events and each subscriber's pending output.
+func (s *ManagedSession) retentionLimit() int {
+	if s.replayLimit > 0 {
+		return s.replayLimit
+	}
+	return defaultReplayLimit
+}
+
 func (s *ManagedSession) publishStateLocked(kind byte, data []byte) {
 	s.sequence++
 	frame := StateFrame(kind, s.sequence, s.published, data)
 	s.stateEvents = append(s.stateEvents, stateEvent{s.sequence, frame})
 	s.stateBytes += len(frame)
-	limit := s.scrollback.limit
-	if limit <= 0 {
-		limit = defaultScrollbackLimit
-	}
+	limit := s.retentionLimit()
 	for s.stateBytes > limit && len(s.stateEvents) > 0 {
 		s.stateBytes -= len(s.stateEvents[0].data)
 		s.stateEvents[0] = stateEvent{}
 		s.stateEvents = s.stateEvents[1:]
 	}
 	for sub := range s.subscribers {
-		if sub.protocol == StateProtocol {
-			s.enqueueLocked(sub, frame)
-		}
+		s.enqueueLocked(sub, frame)
 	}
 }
 
@@ -139,10 +168,7 @@ func (s *ManagedSession) stateAttachLocked(cursor Cursor, attachment *Attachment
 	attachment.CellWidth, attachment.CellHeight = s.cellWidth, s.cellHeight
 	attachment.Replay = nil
 	attachment.Reset = true
-	attachment.RetainedOutputBytes = s.scrollback.limit
-	if attachment.RetainedOutputBytes <= 0 {
-		attachment.RetainedOutputBytes = defaultScrollbackLimit
-	}
+	attachment.RetainedOutputBytes = s.retentionLimit()
 	if s.core == nil {
 		attachment.Err = errors.New("terminal state is unavailable")
 		return

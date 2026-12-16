@@ -130,3 +130,15 @@ test("Backspace closes the palette only from an empty search", () => {
   p.handlePaletteKeyboard(close);
   assert.equal(close.prevented, true); assert.equal(p.commandPalette.hidden, true);
 });
+
+test("Connection Speed Test is searchable on desktop and phone", () => {
+  const { palette, phoneView } = fixture();
+  for (const active of [false, true]) {
+    phoneView.active = active;
+    const commands = palette.buildPaletteCommands();
+    palette.assignPaletteShortcutCodes(commands);
+    const command = palette.findPaletteCodeMatch("ST", commands);
+    assert.equal(command.label, "Connection Speed Test...");
+    assert.ok(command.aliases.includes("ping"));
+  }
+});

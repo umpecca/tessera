@@ -71,6 +71,10 @@ history, retained events, and snapshots. Streaming does not have the clip's
 
 ## Streaming OSC protocol v2
 
+The host filters v2 commands before terminal rendering and replay. It passes
+ordinary output through directly and recognizes commands even when a PTY read
+ends midway through the prefix, payload or terminator.
+
 Use `ESC ] 777;tessera-audio;2;` and ST or BEL. IDs and generation tokens follow
 the v1 ID rules; every new start uses a fresh token, preventing late packets or
 aborts from stopping a replacement. The commands are:

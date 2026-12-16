@@ -63,3 +63,38 @@ test("navigation aborts if edits made during target loading cannot be saved", as
   assert.equal(ctx.workspaceID, "old");
   assert.deepEqual(changes, []);
 });
+
+test("switching requests the validated workspace in the activation response", async () => {
+  const calls = [];
+  const { ctx, changes } = navigationContext({ fetch: async (url, options) => {
+    calls.push([url, options.method]);
+    return { ok: true, status: 200, json: async () => ({ id: "new", revision: "r", panes: [] }) };
+  } });
+  await ctx.switchSession({ id: "new", name: "New" });
+  assert.deepEqual(calls, [["/api/users/alice/sessions/new/activate?workspace=1", "POST"]]);
+  assert.deepEqual(changes, ["panes", "/alice/new"]);
+});
+
+test("legacy activation without a body falls back to loading the workspace", async () => {
+  const calls = [];
+  const { ctx, changes } = navigationContext({ fetch: async (url, options) => {
+    calls.push([url, options?.method ?? "GET"]);
+    if (options?.method === "POST") return { ok: true, status: 204 };
+    return { ok: true, json: async () => ({ id: "new", revision: "r", panes: [] }) };
+  } });
+  await ctx.switchSession({ id: "new", name: "New" });
+  assert.deepEqual(calls, [
+    ["/api/users/alice/sessions/new/activate?workspace=1", "POST"],
+    ["/api/workspace/new", "GET"],
+  ]);
+  assert.deepEqual(changes, ["panes", "/alice/new"]);
+});
+
+test("activation returning the wrong workspace cannot replace the current session", async () => {
+  const { ctx, changes } = navigationContext({ fetch: async () => ({
+    ok: true, status: 200, json: async () => ({ id: "other", revision: "r", panes: [] }),
+  }) });
+  assert.equal(await ctx.switchSession({ id: "new", name: "New" }), false);
+  assert.equal(ctx.currentSessionID, "old");
+  assert.deepEqual(changes, []);
+});

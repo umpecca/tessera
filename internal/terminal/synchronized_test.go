@@ -18,7 +18,7 @@ func TestUnendedRedrawIsEndedForEveryCoreAfterTheTimeout(t *testing.T) {
 	synchronizedOutputTimeout = 400 * time.Millisecond
 	t.Cleanup(func() { synchronizedOutputTimeout = time.Second })
 	s, pty := stateSession(t)
-	a := s.subscribe(Cursor{Protocol: StateProtocol})
+	a := s.subscribe(Cursor{})
 	defer a.Unsubscribe()
 
 	s.publish([]byte("\x1b[?2026hframe\x1b[?2026l"))
