@@ -201,6 +201,67 @@ export function createInteractions(dependencies, platform = globalThis) {
 
   }
 
+  // Keep the list stable while cycling. Opening a session on every tap would
+  // reorder the recent sessions and start a workspace load for each one.
+  let heldList = null;
+
+  function cancelListCycle() {
+    heldList = null;
+  }
+
+  function listShortcut(keys, sessions) {
+    const modifier = keys.ctrlKey ? "Control" : "Meta";
+    const view = sessions ? dependencies.sessionList() : dependencies.windows();
+    const list = sessions ? view.sessionList : view.windowList;
+    if (list.hidden || heldList?.list !== list || heldList.modifier !== modifier) {
+      const opening = list.hidden;
+      cancelListCycle();
+      if (sessions) view.toggleSessionList();
+      else view.toggleWindowList();
+      if (!opening || list.hidden) return;
+      heldList = { list, sessions, modifier, cycled: false };
+      // While held, start at the current session just as Window List starts
+      // at the current window. A single tap still defaults to the previous one.
+      if (sessions) {
+        const current = view.sessionListEntries.findIndex(s => s.id === dependencies.navigation().currentSessionID);
+        if (current >= 0) view.setSessionListSelection(current);
+      }
+      return;
+    }
+    if (sessions) {
+      if (!view.sessionListEntries.length) return;
+      view.setSessionListSelection(view.sessionListSelection + 1);
+      heldList.id = view.sessionListEntries[view.sessionListSelection].id;
+    } else {
+      if (!view.windowListEntries.length || view.windowListDrag) return;
+      view.setWindowListSelection(view.windowListSelection + 1);
+      heldList.id = view.windowListEntries[view.windowListSelection].id;
+    }
+    heldList.cycled = true;
+  }
+
+  function releaseListCycle(event) {
+    if (!heldList || event.key !== heldList.modifier) return;
+    const { list, sessions, cycled, id } = heldList;
+    cancelListCycle();
+    if (list.hidden) return;
+    if (sessions) {
+      const view = dependencies.sessionList();
+      const selected = view.sessionListEntries[view.sessionListSelection];
+      if (!cycled && selected?.id === dependencies.navigation().currentSessionID) {
+        const previous = view.sessionListEntries.findIndex(s => s.id !== selected.id);
+        if (previous >= 0) view.setSessionListSelection(previous);
+      } else if (cycled && selected?.id === id) {
+        view.selectSessionListEntry();
+      }
+    } else if (cycled) {
+      const view = dependencies.windows();
+      if (!view.windowListDrag && view.windowListEntries[view.windowListSelection]?.id === id) {
+        view.selectWindowListEntry();
+      }
+    }
+  }
+
   function handlePaneKeyboardShortcuts(event) {
     if (event.defaultPrevented || dependencies.phone().phoneKeyEvents.has(event)) {
       return;
@@ -234,14 +295,14 @@ export function createInteractions(dependencies, platform = globalThis) {
     const primary = (keys.ctrlKey || keys.metaKey) && !keys.altKey && !keys.shiftKey;
     const alt = keys.altKey && !keys.ctrlKey && !keys.metaKey && !keys.shiftKey;
 
-    if (primary && (keys.key === "l" || keys.key === "L")) {
-      return { run: dependencies.windows().toggleWindowList };
+    if (primary && !keys.repeat && !keys.isComposing && (keys.key === "l" || keys.key === "L")) {
+      return { run: () => listShortcut(keys, false) };
     }
     if (primary && (keys.key === "k" || keys.key === "K")) {
       return { run: dependencies.palette().toggleCommandPalette };
     }
     if (primary && !keys.repeat && !keys.isComposing && (keys.key === ";" || keys.code === "Semicolon")) {
-      return { run: dependencies.sessionList().toggleSessionList };
+      return { run: () => listShortcut(keys, true) };
     }
     if (primary && (keys.key === "t" || keys.key === "T")) {
       return { run: () => dependencies.desktop().openRenameWindowModal(dependencies.desktop().getActivePane()) };
@@ -427,6 +488,8 @@ export function createInteractions(dependencies, platform = globalThis) {
     setOLEDMoveMode,
     continueInteraction,
     finishInteraction,
+    cancelListCycle,
+    releaseListCycle,
     handlePaneKeyboardShortcuts,
     paneShortcutAction,
     focusAdjacentPane,

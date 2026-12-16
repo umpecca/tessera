@@ -103,6 +103,8 @@ export function createEvents(dependencies, platform = globalThis) {
     platform.document.addEventListener("focusin", dependencies.windows().containWindowListFocus);
     platform.document.addEventListener("focusin", dependencies.sessionList().containSessionListFocus);
     platform.document.addEventListener("keydown", dependencies.interactions().handlePaneKeyboardShortcuts, { capture: true });
+    platform.document.addEventListener("keyup", dependencies.interactions().releaseListCycle, { capture: true });
+    platform.window.addEventListener("blur", dependencies.interactions().cancelListCycle);
     platform.document.addEventListener("keyup", dependencies.switcher().handleWindowSwitcherKeyup, { capture: true });
     platform.document.addEventListener("visibilitychange", dependencies.connectivity().handleDocumentVisibilityChange);
     platform.window.addEventListener("pageshow", (event) => {

@@ -189,4 +189,101 @@ test("Browser panes and the browser proxy relay Ctrl/Cmd+; out of the page", () 
   assert.equal(event.prevented, true);
   assert.equal(posted.length, 1);
   assert.equal(posted[0].code, "Semicolon");
+  handler(keyboard("l", { ctrlKey: true, repeat: true }));
+  assert.equal(posted[1].repeat, true);
+});
+
+function cycleFixture() {
+  const entries = [{ id: "one" }, { id: "two" }, { id: "three" }];
+  const selected = [];
+  const g = {
+    ...overlays(), currentSessionID: "one", activePaneID: "two",
+    sessionListEntries: [...entries], windowListEntries: [...entries],
+    sessionListItems: new Element("div"), windowListItems: new Element("div"),
+    toggleSessionList() {
+      g.sessionList.hidden = !g.sessionList.hidden;
+      g.sessionListSelection = 1;
+    },
+    toggleWindowList() {
+      g.windowList.hidden = !g.windowList.hidden;
+      g.windowListSelection = 1;
+    },
+    selectSessionListEntry() { selected.push(g.sessionListEntries[g.sessionListSelection].id); },
+    selectWindowListEntry() { selected.push(g.windowListEntries[g.windowListSelection].id); },
+  };
+  const resolve = appFunction("paneShortcutAction", g);
+  const tap = (key, flags = { ctrlKey: true }) => resolve(keyboard(key, flags))?.run();
+  return { g, selected, tap };
+}
+
+test("held Control cycles sessions from current, with one switch on release", () => {
+  const { g, selected, tap } = cycleFixture();
+  tap(";");
+  assert.equal(g.sessionListSelection, 0);
+  tap("ö", { ctrlKey: true, code: "Semicolon" });
+  tap(";", { ctrlKey: true, repeat: true });
+  assert.equal(g.sessionListSelection, 1);
+  tap(";");
+  assert.equal(g.sessionListSelection, 2);
+  tap(";");
+  assert.equal(g.sessionListSelection, 0);
+  tap(";");
+  g.releaseListCycle({ key: ";" });
+  g.releaseListCycle({ key: "Meta" });
+  assert.deepEqual(selected, []);
+  g.releaseListCycle({ key: "Control" });
+  g.releaseListCycle({ key: "Control" });
+  assert.deepEqual(selected, ["two"]);
+});
+
+test("one session shortcut keeps the previous-session default and a fresh shortcut closes", () => {
+  const { g, selected, tap } = cycleFixture();
+  tap(";");
+  g.releaseListCycle({ key: "Control" });
+  assert.equal(g.sessionList.hidden, false);
+  assert.equal(g.sessionListSelection, 1);
+  tap(";");
+  assert.equal(g.sessionList.hidden, true);
+  assert.deepEqual(selected, []);
+});
+
+test("two taps switch between two entries in both lists", () => {
+  for (const key of [";", "l"]) {
+    const { g, selected, tap } = cycleFixture();
+    g.sessionListEntries.pop();
+    g.windowListEntries.pop();
+    tap(key);
+    tap(key);
+    g.releaseListCycle({ key: "Control" });
+    assert.deepEqual(selected, [key === ";" ? "two" : "one"]);
+  }
+});
+
+test("Cmd+L cycles windows without auto-repeat or composition", () => {
+  const { g, selected, tap } = cycleFixture();
+  const cmd = { metaKey: true };
+  tap("l", cmd);
+  tap("l", { ...cmd, repeat: true });
+  tap("l", { ...cmd, isComposing: true });
+  assert.equal(g.windowListSelection, 1);
+  tap("L", cmd);
+  assert.equal(g.windowListSelection, 2);
+  tap("l", cmd);
+  assert.equal(g.windowListSelection, 0);
+  assert.deepEqual(selected, []);
+  g.releaseListCycle({ key: "Meta" });
+  assert.deepEqual(selected, ["one"]);
+});
+
+test("dismissal, blur and a replaced selection cancel pending activation", () => {
+  for (const cancel of ["hide", "blur", "replace"]) {
+    const { g, selected, tap } = cycleFixture();
+    tap(";");
+    tap(";");
+    if (cancel === "hide") g.sessionList.hidden = true;
+    if (cancel === "blur") g.cancelListCycle();
+    if (cancel === "replace") g.sessionListEntries[1] = { id: "new" };
+    g.releaseListCycle({ key: "Control" });
+    assert.deepEqual(selected, [], cancel);
+  }
 });

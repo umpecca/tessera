@@ -203,8 +203,8 @@ export function createHelp(dependencies, platform = globalThis) {
     ]));
     content.appendChild(feature.renderHelpSection("Keyboard shortcuts", [
       ["Command palette", "Ctrl/Cmd+K — search or type a code, ↑/↓ to select, Enter to run"],
-      ["Window list", "Ctrl/Cmd+L"],
-      ["Session list", "Ctrl/Cmd+;"],
+      ["Window list", "Ctrl/Cmd+L — keep holding Ctrl/Cmd and tap L again to cycle, release to switch"],
+      ["Session list", "Ctrl/Cmd+; — keep holding Ctrl/Cmd and tap ; again to cycle, release to switch"],
       ["Find in terminal", "Cmd+F (Ctrl+Shift+F off an Apple keyboard) — Enter / Shift+Enter or Cmd+G / Cmd+Shift+G (F3 / Shift+F3) for older / newer, Escape to close"],
       ["Next / previous window", "Ctrl/Cmd+] / Ctrl/Cmd+["],
       ["Move window earlier / later", "Ctrl/Cmd+Shift+↑ / Ctrl/Cmd+Shift+↓"],

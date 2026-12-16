@@ -721,6 +721,8 @@ const owners = {
   "pasteTextWithHiddenField": "clipboard",
   "destroyRectangle": "desktop",
   "handlePaneKeyboardShortcuts": "interactions",
+  "cancelListCycle": "interactions",
+  "releaseListCycle": "interactions",
   "paneShortcutAction": "interactions",
   "focusAdjacentPane": "interactions",
   "focusTopVisiblePane": "interactions",

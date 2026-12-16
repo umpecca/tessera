@@ -55,7 +55,10 @@ Current pane types:
 - Use `Ctrl+;`/`Cmd+;` for the **Session List**: your sessions, most
   recently opened first, with the current one marked. The previous session
   starts highlighted, so `Ctrl+;` then Enter flips between the last two. Use
-  ↑/↓ and Enter, or click a row; Escape, Backspace or `Ctrl+;` again closes it.
+  ↑/↓ and Enter, or click a row. Escape, Backspace or a fresh `Ctrl+;` closes it.
+  To cycle, keep Ctrl or Cmd held and tap `;` again. Each extra tap moves
+  forward one session from the current one, wrapping at the end. Release
+  the modifier to switch, or press Escape first to cancel.
   **Manage...** opens the Sessions dialog to create, rename and destroy
   sessions.
 - Run **Screensaver** from the command palette to fill the screen with a
@@ -74,7 +77,10 @@ Current pane types:
   and drag a row by its grip or name to a new position, or use its ↑/↓ buttons.
   You can also select a row with arrow keys and use
   `Ctrl+Up/Down`/`Cmd+Up/Down` to reorder it. Shift also works inside the list.
-  Enter opens the highlighted window; Escape or Backspace closes the list.
+  Enter opens the highlighted window. Escape or Backspace closes the list.
+  To cycle in list order, keep Ctrl or Cmd held and tap `L` again for each
+  step. Release the modifier to open the highlighted window, or press
+  Escape first to cancel.
 - Choose a theme, default pane font size, per-session background image, and
   Terminal wheel-scroll speed.
 - Persist the active pane and complete workspace document to SQLite.

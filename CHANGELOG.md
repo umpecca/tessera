@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep Ctrl or Cmd held after opening Session List or Window List and tap
+  `;` or `L` again to cycle. Release the modifier to switch or press Escape
+  to cancel.
+
 - Run **Connection Speed Test...** from the command palette to measure
   HTTP and WebSocket latency, jitter, and upload and download speeds
   between your browser and the Tessera server.

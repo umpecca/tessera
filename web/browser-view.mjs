@@ -140,6 +140,7 @@ export function createBrowser(dependencies, platform = globalThis) {
     }
     if (event.data?.type === "tessera-browser-keyup") {
       if (feature.browserPaneHoldingWindow(event.source)) {
+        dependencies.interactions().releaseListCycle(event.data);
         dependencies.switcher().handleWindowSwitcherKeyup({ key: event.data.key });
       }
       return;
