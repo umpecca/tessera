@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Browser panes can open HTML files on the Tessera host by absolute path or
-  file URL, including relative web assets. Use Reload after editing the file.
+  file URL, including Windows drive paths and relative web assets. Use Reload
+  after editing the file.
 
 - The iPad app now asks WebKit to hide the onscreen keyboard controls during
   hardware keyboard input in terminals to prevent the workspace shifting up.

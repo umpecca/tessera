@@ -37,7 +37,11 @@ func TestBrowserHostHTML(t *testing.T) {
 		api.browserProxyControl(w, httptest.NewRequest("POST", "/api/browser-proxy", strings.NewReader(string(body))))
 		return w
 	}
-	target := (&url.URL{Scheme: "file", Path: filepath.Join(site, "my #1.HTML")}).String()
+	pagePath := filepath.ToSlash(filepath.Join(site, "my #1.HTML"))
+	if !strings.HasPrefix(pagePath, "/") {
+		pagePath = "/" + pagePath
+	}
+	target := (&url.URL{Scheme: "file", Path: pagePath}).String()
 	for _, bad := range []string{"file://remote/tmp/page.html", target + ".txt", target + ".missing.html"} {
 		if w := create(bad); w.Code < 400 {
 			t.Fatalf("accepted %s", bad)

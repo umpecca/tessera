@@ -5,6 +5,7 @@
 Enter an absolute path such as `/Users/me/site/index.html` or a URL such as
 `file:///Users/me/site/index.html` in the Browser address bar and press Enter.
 The path refers to the machine running Tessera. Both `.html` and `.htm` work.
+On a Windows host, enter `C:\site\index.html` or `file:///C:/site/index.html`.
 Save changes on the host and click Reload to see them.
 
 Only preview HTML you trust. Scripts run in the sandbox and can read supported

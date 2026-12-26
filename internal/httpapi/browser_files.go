@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -18,7 +19,12 @@ func (m *browserProxyManager) createFilePreview(w http.ResponseWriter, raw strin
 		writeError(w, http.StatusBadRequest, "Use a local file URL on the Tessera host.")
 		return
 	}
-	path := filepath.FromSlash(target.Path)
+	// file:///C:/site/index.html has a leading slash before the drive.
+	local := target.Path
+	if runtime.GOOS == "windows" {
+		local = strings.TrimPrefix(local, "/")
+	}
+	path := filepath.FromSlash(local)
 	name := filepath.Base(path)
 	ext := strings.ToLower(filepath.Ext(name))
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || (ext != ".html" && ext != ".htm") || strings.HasPrefix(name, ".") {

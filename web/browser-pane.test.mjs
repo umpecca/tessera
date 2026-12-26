@@ -127,6 +127,11 @@ test("relayed keys from a frame inside a page belong to the pane holding it", ()
 });
 
 test("only explicit pane addresses accept local HTML files", () => {
+  assert.equal(normalizePaneAddress("C:\\site\\my #1.HTML"), "file:///C:/site/my%20%231.HTML");
+  assert.equal(normalizePaneAddress("D:/site/index.htm"), "file:///D:/site/index.htm");
+  assert.equal(normalizePaneAddress("file:///C:/site/index.html"), "file:///C:/site/index.html");
+  assert.equal(normalizePaneAddress("\\\\server\\site\\index.html"), "");
+  assert.equal(normalizePaneAddress("C:relative.html"), "");
   assert.equal(normalizePaneAddress("file:///tmp/My%20Page.HTM"), "file:///tmp/My%20Page.HTM");
   assert.equal(normalizePaneAddress("localhost:5000"), "http://localhost:5000/");
   for (const input of ["file://remote/tmp/x.html", "//server/index.html", "/tmp/key", "/tmp/a.js", "page.html"]) {

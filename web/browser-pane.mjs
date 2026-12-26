@@ -54,7 +54,8 @@ export function normalizeBrowserAddress(value) {
 // Only explicit pane navigation can request host files. Terminal links and
 // messages from framed pages continue to use the loopback-only parser.
 export function normalizePaneAddress(value) {
-  const raw = String(value || "").trim();
+  let raw = String(value || "").trim();
+  if (/^[a-z]:[\\/]/i.test(raw)) raw = "/" + raw.replaceAll("\\", "/");
   if (!raw.startsWith("/") && !/^file:\/\//i.test(raw)) return normalizeBrowserAddress(raw);
   if (raw.startsWith("//") || raw.includes("\\")) return "";
   try {
