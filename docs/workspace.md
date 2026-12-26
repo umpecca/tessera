@@ -53,8 +53,8 @@ Current pane types:
   Search aliases include `preferences` for Settings, `rename` for Set Window
   Title, and `close` for Destroy Window.
 - Use `Ctrl+;`/`Cmd+;` for the **Session List**: your sessions, most
-  recently opened first, with the current one marked. The previous session
-  starts highlighted, so `Ctrl+;` then Enter flips between the last two. Use
+  recently opened first, with the current session highlighted. Releasing
+  Ctrl or Cmd after one tap keeps that session highlighted. Use
   ↑/↓ and Enter, or click a row. Escape, Backspace or a fresh `Ctrl+;` closes it.
   To cycle, keep Ctrl or Cmd held and tap `;` again. Each extra tap moves
   forward one session from the current one, wrapping at the end. Release

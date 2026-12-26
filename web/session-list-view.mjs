@@ -68,7 +68,7 @@ export function createSessionList(dependencies, platform = globalThis) {
 
   // Sessions arrive most recently opened first, so the current session leads
   // and the one before it is second. A fresh list selects that previous
-  // session: Ctrl/Cmd+; then Enter flips between the last two.
+  // session unless the keyboard shortcut moves selection to the current one.
   function renderSessionList(selectedSessionID = feature.sessionListEntries[feature.sessionListSelection]?.id) {
     const focused = feature.sessionListItems.contains(platform.document.activeElement);
     feature.sessionListEntries = [...dependencies.navigation().sessions];

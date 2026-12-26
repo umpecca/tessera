@@ -62,8 +62,8 @@ that runs terminals or migrate existing workspaces. See [CLI sign-in](docs/sign-
 - **A desktop of windows** you draw, move, resize, minimize and reorder, with a
   command palette (`Ctrl+K`/`Cmd+K`), window and session lists, themes,
   and named sessions per user. See [Workspace](docs/workspace.md).
-- **Browser panes** that show a development server on the host through
-  Tessera's own listener. See [Browser pane](docs/browser-pane.md).
+- **Browser panes** that open HTML files and development servers on the
+  Tessera host. See [Browser pane](docs/browser-pane.md).
 - **VNC and RDP panes** for remote desktops, with H.264 video, full color
   (4:4:4), sharp Retina rendering and RDP sessions kept on the host. See
   [VNC and RDP panes](docs/vnc-and-rdp.md).

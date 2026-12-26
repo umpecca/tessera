@@ -59,9 +59,9 @@ class Surface {
   focus() {}
 }
 
-function fixture() {
+function fixture(windowState = {}) {
   const doc = new Surface();
-  const view = new Surface();
+  const view = Object.assign(new Surface(), windowState);
   doc.defaultView = view;
   doc.hidden = false;
   const container = new Surface(doc);
@@ -502,4 +502,40 @@ test("pointer motion with no button reports code 35 once per cell, only in mode 
   f.emit("pointermove", { buttons: 0 });
   assert.deepEqual(b.sent.map(item => item.code), [35, 43, 35], "re-entering reports again");
   b.bridge.dispose();
+});
+
+test("native iPad hardware typing leaves both inputs editable and follows keyboard changes during selection", () => {
+  const f = fixture({ tesseraNativeDevice: "ipad", tesseraHardwareKeyboard: true });
+  const attach = attached => {
+    f.view.tesseraHardwareKeyboard = attached;
+    f.view.dispatch(event("tessera-hardware-keyboard", f.view));
+  };
+  const modes = () => [f.container, f.textarea].map(node => node.getAttribute("inputmode"));
+  assert.deepEqual(modes(), ["none", "none"]);
+  assert.notEqual(f.container.getAttribute("contenteditable"), "false");
+  assert.equal(f.textarea.getAttribute("readonly"), null);
+  f.integration.setInputSuppressed(true);
+  attach(false);
+  assert.deepEqual(modes(), ["none", "none"]);
+  f.integration.setInputSuppressed(false);
+  assert.deepEqual(modes(), [null, null]);
+  f.container.setAttribute("inputmode", "text");
+  attach(true);
+  assert.deepEqual(modes(), ["none", "none"]);
+  attach(false);
+  assert.deepEqual(modes(), ["text", null]);
+  attach(true);
+  f.integration.dispose();
+  assert.deepEqual(modes(), ["text", null]);
+  attach(true);
+  assert.deepEqual(modes(), ["text", null]);
+});
+
+test("keyboard suppression requires both native iPad and a hardware keyboard", () => {
+  for (const state of [{ tesseraNativeDevice: "ipad" }, { tesseraHardwareKeyboard: true }]) {
+    const f = fixture(state);
+    assert.equal(f.container.getAttribute("inputmode"), null);
+    assert.equal(f.textarea.getAttribute("inputmode"), null);
+    f.integration.dispose();
+  }
 });

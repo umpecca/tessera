@@ -18,6 +18,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -72,6 +73,7 @@ type browserProxySession struct {
 	target    *url.URL
 	createdAt time.Time
 	proxy     *httputil.ReverseProxy
+	files     *os.Root
 	// sites keeps the site data for site (browser_site_data.go); without it,
 	// as in tests, cookies are only stripped.
 	sites *browserSiteData
@@ -108,6 +110,10 @@ func (a *API) browserProxyControl(w http.ResponseWriter, r *http.Request) {
 		var request browserProxyCreateRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&request); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid browser proxy request")
+			return
+		}
+		if strings.HasPrefix(request.Target, "file://") {
+			manager.createFilePreview(w, request.Target)
 			return
 		}
 		target, err := normalizeBrowserProxyTarget(request.Target)
@@ -187,6 +193,10 @@ func (a *API) browserProxyRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clearProxySecurityHeaders(w.Header())
+	if session.files != nil {
+		session.serveFilePreview(w, r, path)
+		return
+	}
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 		setBrowserProxyResponseHeaders(w.Header())
 		w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
@@ -261,6 +271,9 @@ func newBrowserProxySession(requested *url.URL) (*browserProxySession, error) {
 		target:    target,
 		createdAt: time.Now(),
 		site:      browserSite{origin: strings.ToLower(target.Scheme + "://" + target.Host), host: target.Hostname()},
+	}
+	if requested.Scheme == "file" {
+		return session, nil
 	}
 	transport := &http.Transport{
 		Proxy:                 nil,
@@ -439,6 +452,9 @@ func rewriteBrowserHTML(body []byte, prefix string, target *url.URL) []byte {
 	// The site data stand-ins come first, so they see the browser's own fetch
 	// and XMLHttpRequest and the page sees theirs.
 	siteData := strings.TrimSpace(browserSiteDataScript) + "(" + string(stateJSON) + "," + string(prefixJSON) + ");\n"
+	if target.Scheme == "file" {
+		siteData = ""
+	}
 	bootstrap := []byte(`<script>` + siteData + `(function(){
 const prefix=` + string(prefixJSON) + `, targetOrigin=` + string(targetJSON) + `;
 const proxyURL=(value)=>{const u=new URL(String(value),location.href);if(u.origin===targetOrigin||u.origin===location.origin&&!u.pathname.startsWith(prefix+"/")){u.protocol=location.protocol;u.host=location.host;u.pathname=prefix+(u.pathname.startsWith("/")?u.pathname:"/"+u.pathname);}return u.href;};
@@ -447,7 +463,7 @@ const originalOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=f
 const originalWindowOpen=window.open;window.open=function(url){if(url!==undefined&&url!==null&&String(url)!=="")arguments[0]=proxyURL(url);return originalWindowOpen.apply(window,arguments);};
 for(const name of ["WebSocket","EventSource"]){const Original=window[name];if(!Original)continue;window[name]=function(url){arguments[0]=proxyURL(url);return Reflect.construct(Original,arguments,new.target||Original);};window[name].prototype=Original.prototype;}
 const logicalURL=()=>targetOrigin+location.pathname.slice(prefix.length)+location.search+location.hash;
-const report=()=>parent.postMessage({type:"tessera-browser-location",url:logicalURL()},"*");
+const report=()=>targetOrigin!=="file://"&&parent.postMessage({type:"tessera-browser-location",url:logicalURL()},"*");
 addEventListener("message",event=>{if(event.source!==parent)return;if(event.data==="tessera-browser-back")history.back();else if(event.data==="tessera-browser-forward")history.forward();else if(event.data==="tessera-browser-reload")location.reload();});
 addEventListener("popstate",report);addEventListener("hashchange",report);addEventListener("load",report);
 ` + browserProxyKeyRelayScript + `
@@ -572,7 +588,7 @@ func (m *browserProxyManager) add(session *browserProxySession) {
 	for id, candidate := range m.sessions {
 		if now.Sub(candidate.createdAt) > browserProxySessionLife {
 			delete(m.sessions, id)
-			candidate.proxy.Transport.(*http.Transport).CloseIdleConnections()
+			candidate.close()
 		}
 	}
 	m.sessions[session.id] = session
@@ -597,6 +613,15 @@ func (m *browserProxyManager) remove(id string) {
 	session := m.sessions[id]
 	delete(m.sessions, id)
 	m.mu.Unlock()
+	if session != nil {
+		session.close()
+	}
+}
+
+func (session *browserProxySession) close() {
+	if session.files != nil {
+		session.files.Close()
+	}
 	if transport, ok := sessionTransport(session); ok {
 		transport.CloseIdleConnections()
 	}

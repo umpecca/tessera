@@ -51,6 +51,23 @@ export function normalizeBrowserAddress(value) {
   return parsed.href;
 }
 
+// Only explicit pane navigation can request host files. Terminal links and
+// messages from framed pages continue to use the loopback-only parser.
+export function normalizePaneAddress(value) {
+  const raw = String(value || "").trim();
+  if (!raw.startsWith("/") && !/^file:\/\//i.test(raw)) return normalizeBrowserAddress(raw);
+  if (raw.startsWith("//") || raw.includes("\\")) return "";
+  try {
+    const url = raw.startsWith("/") ? new URL("file:///") : new URL(raw);
+    if (raw.startsWith("/")) url.pathname = raw.replaceAll("%", "%25");
+    if (url.host || url.pathname.startsWith("//") || !/\.html?$/i.test(url.pathname)) return "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
 export function browserHelpAddress(currentAddress) {
   return normalizeBrowserAddress(currentAddress) || "localhost:8080";
 }

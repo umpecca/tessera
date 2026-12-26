@@ -220,8 +220,7 @@ export function createInteractions(dependencies, platform = globalThis) {
       else view.toggleWindowList();
       if (!opening || list.hidden) return;
       heldList = { list, sessions, modifier, cycled: false };
-      // While held, start at the current session just as Window List starts
-      // at the current window. A single tap still defaults to the previous one.
+      // Match Window List by starting the shortcut on the current entry.
       if (sessions) {
         const current = view.sessionListEntries.findIndex(s => s.id === dependencies.navigation().currentSessionID);
         if (current >= 0) view.setSessionListSelection(current);
@@ -244,17 +243,13 @@ export function createInteractions(dependencies, platform = globalThis) {
     if (!heldList || event.key !== heldList.modifier) return;
     const { list, sessions, cycled, id } = heldList;
     cancelListCycle();
-    if (list.hidden) return;
+    if (list.hidden || !cycled) return;
     if (sessions) {
       const view = dependencies.sessionList();
-      const selected = view.sessionListEntries[view.sessionListSelection];
-      if (!cycled && selected?.id === dependencies.navigation().currentSessionID) {
-        const previous = view.sessionListEntries.findIndex(s => s.id !== selected.id);
-        if (previous >= 0) view.setSessionListSelection(previous);
-      } else if (cycled && selected?.id === id) {
+      if (view.sessionListEntries[view.sessionListSelection]?.id === id) {
         view.selectSessionListEntry();
       }
-    } else if (cycled) {
+    } else {
       const view = dependencies.windows();
       if (!view.windowListDrag && view.windowListEntries[view.windowListSelection]?.id === id) {
         view.selectWindowListEntry();

@@ -99,6 +99,11 @@ builds for iPadOS 18+ and macOS 15+.
   **Cmd+,** settings, **Shift+Cmd+,** saved servers, **Shift+Cmd+R** reload,
   **Shift+Cmd+K** terminal key row. Hold Command for system shortcut hints.
   System shortcuts and ordinary WebKit text/IME/Cmd+V remain unchanged.
+- With a hardware keyboard attached, the native iPad app asks WebKit to
+  keep the onscreen keyboard controls hidden when a terminal has focus.
+  Disconnect the keyboard to use touch typing again. This requires both
+  the updated app and server. Forms and the optional terminal key row keep
+  their usual behavior.
 - Press **Ctrl+Enter** on a hardware keyboard while a terminal has focus to
   send the shortcut to the running program. This requires the matching app and
   server updates. The app uses `CSI 13;5u` by default and follows the terminal's

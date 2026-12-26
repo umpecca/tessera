@@ -8,6 +8,7 @@ import {
   browserLocalPortExamples,
   isLoopbackBrowserHost,
   normalizeBrowserAddress,
+  normalizePaneAddress,
 } from "./browser-pane.mjs";
 
 test("normalizes loopback development-server addresses", () => {
@@ -123,4 +124,12 @@ test("relayed keys from a frame inside a page belong to the pane holding it", ()
   assert.equal(ctx.browserPaneHoldingWindow(other), null);
   assert.equal(ctx.browserPaneHoldingWindow(top), null);
   assert.equal(ctx.browserPaneHoldingWindow(null), null);
+});
+
+test("only explicit pane addresses accept local HTML files", () => {
+  assert.equal(normalizePaneAddress("file:///tmp/My%20Page.HTM"), "file:///tmp/My%20Page.HTM");
+  assert.equal(normalizePaneAddress("localhost:5000"), "http://localhost:5000/");
+  for (const input of ["file://remote/tmp/x.html", "//server/index.html", "/tmp/key", "/tmp/a.js", "page.html"]) {
+    assert.equal(normalizePaneAddress(input), "");
+  }
 });

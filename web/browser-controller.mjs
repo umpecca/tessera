@@ -1,4 +1,4 @@
-import { normalizeBrowserAddress } from "./browser-pane.mjs";
+import { normalizePaneAddress } from "./browser-pane.mjs";
 
 // Owns proxy capabilities and asynchronous navigation, not window management
 // or iframe keyboard/pointer routing.
@@ -12,9 +12,9 @@ export class BrowserController {
     const browser = rect?.browser;
     if (!browser) return;
     const requestID = ++rect.browserRequestID;
-    const normalized = normalizeBrowserAddress(value);
+    const normalized = normalizePaneAddress(value);
     if (!normalized) {
-      browser.message.textContent = "Use a loopback HTTP address such as localhost:5000.";
+      browser.message.textContent = "Enter a loopback address or an absolute HTML path on the Tessera host.";
       browser.message.classList.add("is-error");
       browser.message.hidden = false;
       browser.frame.hidden = true;
@@ -41,6 +41,7 @@ export class BrowserController {
       rect.browserUrl = data.url || normalized;
       browser.address.value = rect.browserUrl;
       if (rect.browserStatusInput) rect.browserStatusInput.value = rect.browserUrl;
+      if (browser.clearSiteData) browser.clearSiteData.disabled = normalized.startsWith("file:");
       browser.frame.src = data.path;
       browser.frame.hidden = false;
       browser.message.hidden = true;

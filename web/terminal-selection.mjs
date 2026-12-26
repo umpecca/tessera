@@ -17,6 +17,30 @@ export function installTerminalSelection(terminal) {
   let directPointerID = null;
   let restoreInput = null;
 
+  // Keep hardware typing and composition on WebKit's editable surfaces.
+  // Select mode owns inputmode until it restores the editable attributes.
+  const textarea = terminal.textarea || manager.textarea;
+  const inputs = [container, textarea].filter(Boolean);
+  let savedModes = null;
+  function updateKeyboard() {
+    if (restoreInput) return;
+    if (view?.tesseraNativeDevice === "ipad" && view.tesseraHardwareKeyboard === true) {
+      savedModes ??= inputs.map(node => node.getAttribute("inputmode"));
+      for (const node of inputs) node.setAttribute("inputmode", "none");
+    } else {
+      restoreModes();
+    }
+  }
+
+  function restoreModes() {
+    if (!savedModes) return;
+    inputs.forEach((node, i) => {
+      if (savedModes[i] === null) node.removeAttribute("inputmode");
+      else node.setAttribute("inputmode", savedModes[i]);
+    });
+    savedModes = null;
+  }
+
   // iOS can focus the contenteditable terminal as a touch default action even
   // when pointer/mouse handlers are cancelled. Selection is not an input mode:
   // make both upstream input surfaces non-editable until Done, not just blurred.
@@ -26,10 +50,10 @@ export function installTerminalSelection(terminal) {
       const restore = restoreInput;
       restoreInput = null;
       restore?.();
+      updateKeyboard();
       return;
     }
     const attributes = [[container, "contenteditable", "false"], [container, "inputmode", "none"]];
-    const textarea = terminal.textarea || manager.textarea;
     if (textarea) attributes.push([textarea, "readonly", ""], [textarea, "inputmode", "none"]);
     const previous = attributes.map(([node, name]) => [node, name, node.getAttribute(name)]);
     restoreInput = () => {
@@ -166,6 +190,10 @@ export function installTerminalSelection(terminal) {
     target.addEventListener(type, handler, { capture: true });
     listeners.push(() => target.removeEventListener(type, handler, { capture: true }));
   };
+  if (view?.tesseraNativeDevice === "ipad") {
+    listen(view, "tessera-hardware-keyboard", updateKeyboard);
+    updateKeyboard();
+  }
   listen(canvas, "pointerdown", (event) => {
     terminal.smoothScroll?.cancel();
     if (event.button === 0) pointerID = event.pointerId;
@@ -222,6 +250,7 @@ export function installTerminalSelection(terminal) {
     dispose() {
       finishDrag();
       setInputSuppressed(false);
+      restoreModes();
       for (const remove of listeners) remove();
       manager.requestRender = originalRequestRender;
       manager.clearSelection = originalClearSelection;

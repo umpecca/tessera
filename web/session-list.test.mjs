@@ -236,15 +236,22 @@ test("held Control cycles sessions from current, with one switch on release", ()
   assert.deepEqual(selected, ["two"]);
 });
 
-test("one session shortcut keeps the previous-session default and a fresh shortcut closes", () => {
-  const { g, selected, tap } = cycleFixture();
-  tap(";");
-  g.releaseListCycle({ key: "Control" });
-  assert.equal(g.sessionList.hidden, false);
-  assert.equal(g.sessionListSelection, 1);
-  tap(";");
-  assert.equal(g.sessionList.hidden, true);
-  assert.deepEqual(selected, []);
+test("one tap keeps the current entry highlighted on release and a fresh shortcut closes", () => {
+  for (const [key, list, current] of [[";", "sessionList", 0], ["l", "windowList", 1]]) {
+    for (const modifier of ["Control", "Meta"]) {
+      const { g, selected, tap } = cycleFixture();
+      const flags = modifier === "Control" ? { ctrlKey: true } : { metaKey: true };
+      tap(key, flags);
+      assert.equal(g[list + "Selection"], current);
+      g.releaseListCycle({ key });
+      g.releaseListCycle({ key: modifier });
+      assert.equal(g[list].hidden, false);
+      assert.equal(g[list + "Selection"], current);
+      assert.deepEqual(selected, []);
+      tap(key, flags);
+      assert.equal(g[list].hidden, true);
+    }
+  }
 });
 
 test("two taps switch between two entries in both lists", () => {

@@ -1,6 +1,6 @@
 # Task 340: Cycle session and window lists
 
-Status: complete (2026-12-16).
+Status: complete (2026-12-17).
 
 ## Request
 
@@ -28,3 +28,14 @@ Keep Ctrl held after opening Session List or Window List and tap semicolon or L 
 
 - Shared desktop interactions track the original modifier and highlighted entry. While held, start on the current item. A single tap and release leaves Session List highlighting the previous session as before. Repeated taps advance the selection and release activates it once, avoiding intermediate workspace loads.
 - Ignore stale selections and cancel on focus loss. Browser panes relay repeat and composition flags and forward modifier release. Updated Help, workspace documentation and changelog.
+
+## Follow-up (2026-12-17)
+
+User confirmed both shortcuts should keep the current entry highlighted after a single tap and activate only after cycling. This supersedes the previous session shortcut default. Preserve other list entry points.
+
+- [x] Check both lists for stable single-tap highlights and activation after additional taps.
+- [x] Update workspace guide and changelog. Run focused and full web tests and git diff --check.
+
+Removed the release-time selection change in desktop interactions. The regression test reproduced the jump before the fix and now passes for Ctrl and Cmd on both lists. Updated the view comment and documentation.
+
+`node --test web/session-list.test.mjs` passed 12 tests. `node --test web/*.test.mjs` passed 1,203 tests. `git diff --check` passed. No live browser or physical MacBook check for this follow-up.

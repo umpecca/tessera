@@ -243,3 +243,12 @@ test("only the active, visible terminal of a browser in use counts as in view", 
   inUse = false;
   assert.equal(terminal.terminalInView(rect), false, "a suspended app or an unfocused page");
 });
+
+test("native keyboard changes publish the current state before notifying terminals", async () => {
+  const { window, feature } = fixture();
+  const changes = [];
+  window.dispatchEvent = e => changes.push([e.type, window.tesseraHardwareKeyboard]);
+  for (const attached of [true, true, false]) await feature.perform("hardwareKeyboard", { attached });
+  assert.deepEqual(changes, [["tessera-hardware-keyboard", true], ["tessera-hardware-keyboard", false]]);
+  feature.dispose();
+});

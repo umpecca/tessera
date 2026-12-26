@@ -1,5 +1,25 @@
 # Browser pane
 
+## Open a host HTML file
+
+Enter an absolute path such as `/Users/me/site/index.html` or a URL such as
+`file:///Users/me/site/index.html` in the Browser address bar and press Enter.
+The path refers to the machine running Tessera. Both `.html` and `.htm` work.
+Save changes on the host and click Reload to see them.
+
+Only preview HTML you trust. Scripts run in the sandbox and can read supported
+web files in the HTML file's directory and its subdirectories, including JSON,
+other HTML pages, stylesheets, scripts, images, fonts and media. Keep private
+data outside that tree. The preview allows read-only requests, blocks paths
+outside that directory and provides no directory listings. HTML, CSS and
+JavaScript files have a 32 MiB limit each.
+
+The workspace remembers the original file URL. Open externally uses the same
+temporary preview, which expires when the pane closes or switches targets.
+File previews do not use Tessera's development-server site storage.
+
+## Development servers
+
 A Browser pane shows the development server in a sandboxed frame without
 `allow-same-origin`, so the page has an opaque origin (`window.origin` is
 `"null"`; `location.origin` still reports Tessera's address). For the page:

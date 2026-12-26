@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import GameController
+#endif
 import TesseraCore
 import WebKit
 
@@ -35,7 +38,7 @@ struct TesseraWebView {
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
-        configuration.userContentController.addUserScript(WKUserScript(source: "window.tesseraNativeDevice = 'ipad';", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(source: "window.tesseraNativeDevice = 'ipad'; window.tesseraHardwareKeyboard = \(GCKeyboard.coalesced != nil);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let hasAppModel = app != nil
         let clipboard = NativeClipboard(server: { [weak coordinator] in coordinator?.clipboardServerURL },
             isUnlocked: { [weak app] in !hasAppModel || app?.privacy.allowsAccess == true })

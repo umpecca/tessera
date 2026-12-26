@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-- Keep Ctrl or Cmd held after opening Session List or Window List and tap
+- Browser panes can open HTML files on the Tessera host by absolute path or
+  file URL, including relative web assets. Use Reload after editing the file.
+
+- The iPad app now asks WebKit to hide the onscreen keyboard controls during
+  hardware keyboard input in terminals to prevent the workspace shifting up.
+  Update both the app and server.
+
+- Session List and Window List keep the current entry highlighted when you
+  release Ctrl or Cmd after one shortcut tap. Hold the modifier and tap
   `;` or `L` again to cycle. Release the modifier to switch or press Escape
   to cancel.
 

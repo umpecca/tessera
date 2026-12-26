@@ -102,6 +102,14 @@ export function createNativeApp(dependencies, platform = globalThis) {
   }
 
   async function perform(command, payload = {}) {
+    if (command === "hardwareKeyboard") {
+      const attached = payload.attached === true;
+      if (win.tesseraHardwareKeyboard !== attached) {
+        win.tesseraHardwareKeyboard = attached;
+        win.dispatchEvent(new Event("tessera-hardware-keyboard"));
+      }
+      return { ok: true };
+    }
     if (command === "suspend") {
       dependencies.events().cancelForegroundFocus();
       snapshot(); holdSize(); active = false; win.tesseraNativeSuspended = true;

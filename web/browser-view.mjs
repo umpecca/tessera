@@ -35,7 +35,7 @@ export function createBrowser(dependencies, platform = globalThis) {
     const address = platform.document.createElement("input");
     address.className = "browser-address";
     address.type = "text";
-    address.placeholder = "localhost:8080";
+    address.placeholder = "localhost:8080 or /path/to/index.html";
     address.value = rect.browserUrl;
     address.spellcheck = false;
     address.setAttribute("aria-label", "Browser address");
@@ -44,7 +44,7 @@ export function createBrowser(dependencies, platform = globalThis) {
     const clearSiteData = feature.browserToolbarButton("\u232b", "Clear site data: this development server's localStorage and cookies, and this window's sessionStorage, which Tessera keeps for it");
     const message = platform.document.createElement("div");
     message.className = "browser-message";
-    message.textContent = rect.browserUrl ? "Connecting..." : "Enter a loopback development-server address.";
+    message.textContent = rect.browserUrl ? "Connecting..." : "Enter a loopback address or an absolute HTML path on the Tessera host.";
     const frame = platform.document.createElement("iframe");
     frame.className = "browser-frame";
     frame.title = rect.title;
@@ -56,7 +56,7 @@ export function createBrowser(dependencies, platform = globalThis) {
     frame.setAttribute("allow", "gamepad *");
     frame.setAttribute("referrerpolicy", "no-referrer");
 
-    rect.browser = { pane, address, frame, message, sessionID: "" };
+    rect.browser = { pane, address, frame, message, clearSiteData, sessionID: "" };
     back.addEventListener("click", () => frame.contentWindow?.postMessage("tessera-browser-back", "*"));
     forward.addEventListener("click", () => frame.contentWindow?.postMessage("tessera-browser-forward", "*"));
     reload.addEventListener("click", () => {
@@ -70,7 +70,7 @@ export function createBrowser(dependencies, platform = globalThis) {
     clearSiteData.addEventListener("click", () => void feature.clearBrowserSiteData(rect));
     openExternal.addEventListener("click", () => {
       if (rect.browserUrl) {
-        platform.window.open(rect.browserUrl, "_blank", "noopener,noreferrer");
+        platform.window.open(rect.browserUrl.startsWith("file:") ? frame.src : rect.browserUrl, "_blank", "noopener,noreferrer");
       }
     });
     address.addEventListener("keydown", (event) => {
@@ -153,7 +153,7 @@ export function createBrowser(dependencies, platform = globalThis) {
       return;
     }
     const rect = dependencies.desktop().rectangles.find((candidate) => candidate.kind === feature.browserPaneKind && candidate.browser?.frame.contentWindow === event.source);
-    if (!rect) {
+    if (!rect || rect.browserUrl?.startsWith("file:")) {
       return;
     }
     const normalized = normalizeBrowserAddress(event.data.url);

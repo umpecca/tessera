@@ -59,3 +59,16 @@ test("Browser navigation errors preserve the existing capability for later teard
   assert.equal(f.view.sessionID, "old/id");
   assert.deepEqual(f.effects, []);
 });
+
+test("Browser opens host HTML paths through a pane session and saves the file URL", async () => {
+  const f = fixture();
+  f.view.clearSiteData = {};
+  const pending = f.controller.navigate(f.rect, "/tmp/100% #1.html");
+  const target = "file:///tmp/100%25%20%231.html";
+  assert.deepEqual(JSON.parse(f.requests[0][1].body), { target, pane: "pane" });
+  f.replies[0]({ ok: true, json: async () => ({ id: "preview", path: "/browser-proxy/preview/page.html" }) });
+  await pending;
+  assert.equal(f.view.frame.src, "/browser-proxy/preview/page.html");
+  assert.equal(f.rect.browserUrl, target);
+  assert.equal(f.view.clearSiteData.disabled, true);
+});

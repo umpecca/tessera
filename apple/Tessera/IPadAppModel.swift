@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import GameController
 import WebKit
 import Network
 import UniformTypeIdentifiers
@@ -176,6 +177,7 @@ final class IPadAppModel {
     // Public responder APIs only. Resuming a socket or changing layout does not
     // request text focus; only foreground entry/unlock or a completed page load.
     func resumeWorkspace(restoringFocus: Bool) {
+        updateHardwareKeyboard()
         var restore = false
         if restoringFocus, recovery.active, privacy.allowsAccess, !privacy.covered,
            sheet == nil, !importFiles, !importPhotos, notice == nil, ready,
@@ -196,6 +198,10 @@ final class IPadAppModel {
 
     func configureRendering() {
         perform("refreshPreference", payload: ["highRefresh": highRefresh && recovery.active && !ProcessInfo.processInfo.isLowPowerModeEnabled])
+    }
+
+    func updateHardwareKeyboard() {
+        perform("hardwareKeyboard", payload: ["attached": GCKeyboard.coalesced != nil], reportFailure: false)
     }
 
     func perform(_ command: String, payload: [String: Any] = [:], reportFailure: Bool = true) {

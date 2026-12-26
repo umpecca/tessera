@@ -47,3 +47,23 @@ whenever the bar comes and goes.
   from script were both back at 0 within one event.
 - Full JavaScript suite passes.
 - Not yet tried on the iPad, where the bug happens.
+
+## Native iPad follow-up (2026-12-18)
+
+Status: implemented, pending physical iPad verification. User approved native hardware keyboard handling on 2026-12-18.
+
+The keyboard button sometimes appears and shifts the workspace upward. Investigate hardware keyboard input while a terminal has focus. Limit suppression to native iPad terminal input with an attached keyboard. Keep touch typing available on disconnect and preserve ordinary form input and web clients.
+
+- [ ] Keep the workspace stable and request suppression of the keyboard UI during hardware typing.
+- [ ] Verify keyboard transitions and normal terminal input, including shortcuts.
+- [x] Run affected web tests, Swift checks and an iPad build. Record physical iPad checks separately.
+
+The existing scroll reset cannot reverse a native resize. The workspace ignores container insets only. Terminal typing still uses editable WebKit content. The precise trigger needs device verification.
+
+### Implementation and verification
+
+- Native GameController keyboard state is supplied at document start and refreshed on connect, disconnect and workspace resume. The native web bridge notifies open terminals. New terminals read the current state. Both editable surfaces request inputmode=none while attached and restore their prior modes on detach or disposal, including transitions during selection. No global keyboard inset override, so forms retain keyboard avoidance.
+- Rebuilt the checked-in terminal bundle with `node scripts/build-web.mjs`. Updated apple/README.md and CHANGELOG.md. Deploy both app and server.
+- `node --test web/native-app.test.mjs web/terminal-selection.test.mjs` passed 42 tests, including mocked keyboard transitions. `node --test web/*.test.mjs` passed 1,206 tests including shortcut coverage. `git diff --check` passed.
+- `xcodebuild -project apple/Tessera.xcodeproj -scheme Tessera -destination 'generic/platform=iOS Simulator' -derivedDataPath /private/tmp/tessera218-build build CODE_SIGNING_ALLOWED=NO` passed after moving notification listeners onto the workspace to resolve a SwiftUI type-check timeout. `swift test --package-path apple/TesseraCore --scratch-path /private/tmp/tessera218-swift` passed 37 tests.
+- Xcode reports the installed CoreSimulator framework is too old. No simulator UI or physical iPad run. Still verify full-screen terminal switches, foreground return, hardware typing and shortcuts, no floating button or upward shift, form input and touch typing after detach on an iPad.

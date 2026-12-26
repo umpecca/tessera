@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import GameController
 import PhotosUI
 import QuickLook
 import UniformTypeIdentifiers
@@ -40,6 +41,8 @@ struct IPadRootView: View {
             onFailure: { _ in app.ready = false }, onLoad: { app.ready = true; app.failure = nil }, app: app,
             connectionActive: app.recovery.active && app.privacy.allowsAccess && !app.privacy.covered)
             .id(profile.id)
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in app.updateHardwareKeyboard() }
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in app.updateHardwareKeyboard() }
             .ignoresSafeArea(.container)
             .overlay { if let failure = app.failure { connectionFailure(failure) } }
             .overlay(alignment: .topTrailing) { appMenu.padding(8) }
