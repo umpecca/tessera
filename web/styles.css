@@ -687,6 +687,22 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "DotMatrix Mono";
+  src: url("/assets/DotMatrixMono-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "DotMatrix Mono";
+  src: url("/assets/DotMatrixMono-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 /* Pixel Operator 2018.10.04-1, unmodified monospace TTFs. Best at 16px and
  * integer multiples, with a real bold face. */
 @font-face {

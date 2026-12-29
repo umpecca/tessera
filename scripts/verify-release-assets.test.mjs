@@ -35,13 +35,30 @@ test("an artifact directory cannot masquerade as a binary", async t => {
   await assert.rejects(verifyReleaseAssets(directory), /Invalid or empty release binary/);
 });
 
-test("a missing or empty iPad app blocks publication, and the workflow builds and releases it", async t => {
+test("a full release still requires a nonempty iPad app", async t => {
   const directory = await fixture(t), name = "tessera-ipados.ipa";
   await rm(path.join(directory, name));
   await assert.rejects(verifyReleaseAssets(directory), /Missing release binary: tessera-ipados.ipa/);
   await writeFile(path.join(directory, name), "");
   await assert.rejects(verifyReleaseAssets(directory), /Invalid or empty release binary/);
+});
+
+test("the paused iPad build does not gate server releases", async t => {
   const workflow = await readFile(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
-  assert.match(workflow, /--output tessera-ipados\.ipa/);
-  assert.match(workflow, /needs: \[build, ipa, installer-test\]/);
+  assert.match(workflow, /^  ipa:\n(?:    #.*\n)*    if: false$/m);
+  assert.match(workflow, /^  release:\n    if: .*\n    needs: \[build, installer-test\]$/m);
+  assert.match(workflow, /run: node scripts\/verify-release-assets\.mjs dist --server-only$/m);
+
+  const directory = await fixture(t);
+  await rm(path.join(directory, "tessera-ipados.ipa"));
+  const options = { serverOnly: true };
+  assert.deepEqual(await verifyReleaseAssets(directory, options), releaseBinaries);
+  for (const name of releaseBinaries) {
+    const file = path.join(directory, name);
+    await rm(file);
+    await assert.rejects(verifyReleaseAssets(directory, options), /Missing release binary/);
+    await writeFile(file, "");
+    await assert.rejects(verifyReleaseAssets(directory, options), /Invalid or empty release binary/);
+    await writeFile(file, "binary");
+  }
 });

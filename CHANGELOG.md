@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Automated iPad app builds are temporarily paused. Server releases can
+  ship independently. [Local IPA builds](apple/README.md) remain available.
+
+- Choose **DotMatrix Mono** under **Settings → Fonts → Application font**
+  for a dot-matrix printer look across terminals and the interface.
+
 - **IBM VGA 8x16** is available under **Settings → Fonts → Application font**.
   Try 16px for the original character grid.
 

@@ -144,6 +144,10 @@ const pixelFontAssets = [
 
 const addedFontAssets = [
   {
+    family: "DotMatrix Mono", faces: [["DotMatrixMono-Regular.woff2", 400], ["DotMatrixMono-Bold.woff2", 700]],
+    license: "DotMatrix-OFL.txt", notices: [/Copyright 2026 The DotMatrix Project Authors/, /SIL Open Font License, Version 1\.1/],
+  },
+  {
     family: "Hack", faces: [["Hack-Regular.woff2", 400], ["Hack-Bold.woff2", 700]],
     license: "Hack-LICENSE.txt", notices: [/Copyright 2018 Source Foundry Authors/, /MIT License/, /BITSTREAM VERA LICENSE/],
   },

@@ -1,6 +1,6 @@
 # Task 278: Build the iPadOS .ipa in GitHub Actions releases
 
-Status: implemented; CI run pending the next tag push (2026-11-15).
+Status: temporary pause implemented locally (2026-12-28).
 
 ## Request
 
@@ -71,3 +71,28 @@ release next to the server binaries.
   `CURRENT_PROJECT_VERSION` (the Info.plist is generated from them).
 - `scripts/verify-release-assets.mjs`: `releaseApps = ["tessera-ipados.ipa"]`.
 - Docs: `apple/README.md`, `CHANGELOG.md`.
+
+## Temporary pause (2026-12-28)
+
+User explicitly requested turning off the iPad pipeline for now after
+the v1.18.3 runner cancellation. Keep the job definition and local IPA
+builder for future use. Do not publish or change existing tags.
+
+- [x] Skip the IPA job before it requests a runner.
+- [x] Release after successful server builds and installer tests without
+  requiring an IPA. Retain verification of all four server binaries.
+- [x] Update release documentation and test the workflow and verifier.
+
+Intended verification: focused Node release tests, workflow YAML parse,
+CI JavaScript suite and git diff --check. Live GitHub run pending a new tag.
+
+The ipa job has a false condition. Release now needs build and installer-test
+and passes --server-only to the verifier. Its default mode still checks the
+IPA. Reversal steps are in the workflow. Updated apple/README.md and CHANGELOG.md.
+
+- node --test scripts/verify-release-assets.test.mjs passed 5 tests.
+- Ruby YAML parse confirmed the disabled job and release dependencies.
+- The release workflow's Node test command passed 1,313 tests locally.
+- CLI smoke check with four fixture binaries passed with --server-only and
+  rejected the missing IPA in default mode. git diff --check passed.
+- No commit, push, tag change or GitHub Actions run performed.

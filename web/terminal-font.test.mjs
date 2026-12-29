@@ -64,6 +64,7 @@ for (const [id, label, family] of [
   ["inconsolata", "Inconsolata", "Inconsolata"],
   ["spleen", "Spleen", "Spleen"],
   ["ibm-vga-8x16", "IBM VGA 8x16", "IBM VGA 8x16"],
+  ["dotmatrix-mono", "DotMatrix Mono", "DotMatrix Mono"],
   ["pixel-operator-mono", "Pixel Operator Mono", "Pixel Operator Mono"],
   ["scientifica", "scientifica", "scientifica"],
   ["cozette", "Cozette", "Cozette"],

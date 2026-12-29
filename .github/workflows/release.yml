@@ -134,6 +134,9 @@ jobs:
   # loads its page from the server, so it doesn't need the generated assets.
   # The app uses iPadOS 26 APIs and the project is saved by Xcode 27.
   ipa:
+    # Paused while xcode-27 is unavailable. To resume, remove this condition,
+    # restore ipa in release.needs and remove --server-only below.
+    if: false
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -167,7 +170,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, ipa, installer-test]
+    needs: [build, installer-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,7 +188,7 @@ jobs:
           merge-multiple: true
 
       - name: Verify all Tessera binaries
-        run: node scripts/verify-release-assets.mjs dist
+        run: node scripts/verify-release-assets.mjs dist --server-only
 
       - name: Create release
         uses: softprops/action-gh-release@v2

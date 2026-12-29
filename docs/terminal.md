@@ -412,7 +412,7 @@ configured default; `Ctrl+0`/`Cmd+0` restores that default and shows 100%.
 Tessera uses the locally bundled Departure Mono font by default. Choose
 JetBrains Mono, Fira Code, IBM Plex Mono, Commit Mono, Hack, Cascadia Code,
 Iosevka, Victor Mono, Inconsolata, Departure Mono, Spleen, IBM VGA 8x16,
-Pixel Operator Mono, scientifica or Cozette under
+DotMatrix Mono, Pixel Operator Mono, scientifica or Cozette under
 **Settings → Fonts**; the per-user choice is persisted separately for phones
 and desktops/iPads, and applies immediately throughout Tessera, including
 terminals, window titles, menus, settings and phone controls in every theme.
@@ -422,7 +422,8 @@ the regular and bold faces before creating a terminal so the canvas starts
 with stable character-cell measurements. A bundled Noto Sans Symbols 2 face is
 used only when the selected monospace font lacks a symbol, avoiding platform
 fallback metrics that can overlap terminal cells in legacy Firefox/macOS.
-The five added outline families include real regular and bold faces. Iosevka
+DotMatrix Mono includes regular and bold faces and uses the standard width
+without programming ligatures. Iosevka
 uses its standard narrow design, not the Extended or Term variant. These additions
 do not enable ligature shaping in the terminal's cell-by-cell canvas renderer.
 

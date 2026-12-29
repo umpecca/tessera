@@ -14,7 +14,7 @@ func TestTopLevelBrowserAssetsAreEmbedded(t *testing.T) {
 	if _, err := fs.Stat(Files, "startup.js"); err != nil {
 		t.Errorf("early startup script is not embedded: %v", err)
 	}
-	for _, name := range []string{"manifest.webmanifest", "assets/sign-in-focus.mjs", "speed-test.mjs", "browser-pane.mjs", "oled-border-size.mjs", "pane-activation.mjs", "terminal-input.mjs", "terminal-keyboard.mjs", "terminal-settings.mjs", "workspace-concurrency.mjs", "clipboard-bridge.mjs", "compatibility.mjs", "extensions/firefox-clipboard.json", "extensions/tessera-clipboard-dev.zip", "extensions/firefox-clipboard-help.html", "extensions/clipboard-help.css", "assets/WebPlus_IBM_VGA_8x16.woff", "assets/IBMVGA8x16-LICENSE.txt", "assets/NotoSansSymbols2-Regular.ttf", "assets/NotoSansSymbols2-OFL.txt"} {
+	for _, name := range []string{"manifest.webmanifest", "assets/sign-in-focus.mjs", "speed-test.mjs", "browser-pane.mjs", "oled-border-size.mjs", "pane-activation.mjs", "terminal-input.mjs", "terminal-keyboard.mjs", "terminal-settings.mjs", "workspace-concurrency.mjs", "clipboard-bridge.mjs", "compatibility.mjs", "extensions/firefox-clipboard.json", "extensions/tessera-clipboard-dev.zip", "extensions/firefox-clipboard-help.html", "extensions/clipboard-help.css", "assets/DotMatrixMono-Regular.woff2", "assets/DotMatrixMono-Bold.woff2", "assets/DotMatrix-OFL.txt", "assets/WebPlus_IBM_VGA_8x16.woff", "assets/IBMVGA8x16-LICENSE.txt", "assets/NotoSansSymbols2-Regular.ttf", "assets/NotoSansSymbols2-OFL.txt"} {
 		if _, err := fs.Stat(Files, name); err != nil {
 			t.Errorf("embedded asset %q: %v", name, err)
 		}
