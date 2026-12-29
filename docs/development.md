@@ -83,6 +83,7 @@ normalized); there is no CDN request or font conversion in the build:
 
 | Font | Upstream source | Bundled faces | License |
 | --- | --- | --- | --- |
+| IBM VGA 8x16 | [VileR’s Oldschool PC Font Pack v2.2](https://int10h.org/oldschool-pc-fonts/download/), web archive | `WebPlus_IBM_VGA_8x16.woff` unchanged, regular only | `LICENSE.TXT` with attribution in `IBMVGA8x16-LICENSE.txt` ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) |
 | Spleen | [2.2.0 release](https://github.com/fcambus/spleen/releases/tag/2.2.0), `spleen-2.2.0.tar.gz` | `spleen-8x16.woff2` → `Spleen-8x16.woff2`; regular only | `Spleen-LICENSE.txt` (BSD-2-Clause) |
 | Pixel Operator Mono | [Author's download](https://www.dafont.com/pixel-operator.font), `pixel_operator.zip`, version 2018.10.04-1 | `PixelOperatorMono.ttf` → `PixelOperatorMono-Regular.ttf`, plus `PixelOperatorMono-Bold.ttf` | Archive's `LICENSE.txt` → `PixelOperator-CC0.txt` (CC0-1.0) |
 | scientifica | [v2.3 release](https://github.com/oppiliappan/scientifica/releases/tag/v2.3), `scientifica.tar` | `ttf/scientifica.ttf` → `scientifica-Regular.ttf`; `ttf/scientificaBold.ttf` → `scientifica-Bold.ttf` | [Tagged LICENSE](https://github.com/oppiliappan/scientifica/blob/v2.3/LICENSE) → `scientifica-LICENSE.txt` (OFL-1.1) |

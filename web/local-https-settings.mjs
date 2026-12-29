@@ -33,10 +33,18 @@ export function localHTTPSDraft(form) {
   };
 }
 
-export function validateLocalHTTPSDraft(config) {
+export function validateLocalHTTPSDraft(config, current = {}) {
   if (!config.enabled) return "";
-  if (!config.httpsAddress || !config.httpsAddress.includes(":")) {
-    return "Enter the HTTPS listener as host:port.";
+  const listener = /^(?:\[[^\[\]\s]+\]|[^:\[\]\s]*):([^:]*)$/.exec(config.httpsAddress);
+  if (!listener || !listener[1]) {
+    return "Enter the HTTPS listener as host:port, for example 0.0.0.0:7332 or [::]:7332.";
+  }
+  const port = listener[1];
+  // The server can resolve service names on the host. Keep an active one
+  // when the user only edits the certificate names.
+  const unchanged = current.enabled && current.httpsAddress === config.httpsAddress;
+  if ((!/^\d+$/.test(port) && !unchanged) || Number(port) > 65535) {
+    return "Enter an HTTPS port number from 1 to 65535, or 0 for automatic assignment.";
   }
   if (config.dnsNames.length === 0 && config.ipAddresses.length === 0) {
     return "Add at least one DNS name or IP address used to open Tessera.";

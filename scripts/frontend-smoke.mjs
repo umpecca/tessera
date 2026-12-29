@@ -160,7 +160,7 @@ try {
   await palette("Settings");
   await dialog.waitFor({ state: "visible" });
   await dialog.locator("#settings-category-fonts").click();
-  for (const [id, family] of [["fira-code", "Fira Code"], ["spleen", "Spleen"], ["hack", "Hack"], ["cascadia-code", "Cascadia Code"], ["iosevka", "Iosevka"], ["victor-mono", "Victor Mono"], ["inconsolata", "Inconsolata"], ["cozette", "Cozette"]]) {
+  for (const [id, family] of [["fira-code", "Fira Code"], ["spleen", "Spleen"], ["ibm-vga-8x16", "IBM VGA 8x16"], ["hack", "Hack"], ["cascadia-code", "Cascadia Code"], ["iosevka", "Iosevka"], ["victor-mono", "Victor Mono"], ["inconsolata", "Inconsolata"], ["cozette", "Cozette"]]) {
     const saved = page.waitForResponse(response => response.request().method() === "PUT"
       && new URL(response.url()).pathname === "/api/users/default/settings");
     await dialog.getByRole("combobox", { name: "Application font", exact: true }).selectOption(id);

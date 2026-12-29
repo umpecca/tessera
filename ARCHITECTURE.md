@@ -343,12 +343,11 @@ in the page and are included in copied compatibility diagnostics.
 Per-user settings also carry a wheel sensitivity multiplier for
 Terminal panes, the selected
 terminal font and color mode, and the validated `TERM` capability name used
-when new Unix terminal PTYs are created. JetBrains Mono is bundled and selected
-by default, with Fira Code, IBM Plex Mono, Commit Mono, Departure Mono, Spleen,
-Pixel Operator Mono, scientifica and Cozette as alternatives.
+when new Unix terminal PTYs are created. Departure Mono is the default.
+Selectable alternatives include JetBrains Mono, Spleen and IBM VGA 8x16.
 The browser's font list (`web/terminal-font.mjs`) and the server's
 `store.NormalizeTerminalFont` must name the same fonts, or a saved choice
-falls back to JetBrains Mono. Noto Sans Symbols 2 is
+falls back to Departure Mono. Noto Sans Symbols 2 is
 bundled after either selected face to make missing terminal symbols independent
 of operating-system fallback fonts. Terminal creation waits
 for the selected regular and bold faces before Ghostty Web measures the canvas

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **IBM VGA 8x16** is available under **Settings → Fonts → Application font**.
+  Try 16px for the original character grid.
+
+- Choose **SGI IRIX** in Appearance settings for a blue gradient desktop,
+  beveled controls and lavender active title bars.
+
+- Connection Speed Test stops after 15 seconds without progress. You can
+  copy completed measurements and retry immediately.
+
+- Local HTTPS settings now flag missing or invalid port numbers before
+  opening the enrollment tab or sending changes to the server.
+
+- Both sign-in forms warn when Caps Lock is on while you type a password.
+
+- Tab and Shift+Tab move between sign-in fields with a hardware keyboard,
+  including when signing back in to an open workspace.
+
+- Tessera now serves the blue-purple T at Safari’s Home Screen icon paths
+  over HTTP and HTTPS, including before sign-in.
+
 - Browser panes can open HTML files on the Tessera host by absolute path or
   file URL, including Windows drive paths and relative web assets. Use Reload
   after editing the file.

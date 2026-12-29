@@ -143,7 +143,7 @@ func NormalizeTerminalTERM(value string) string {
 func NormalizeTerminalFont(value string) string {
 	switch value {
 	case "jetbrains-mono", "fira-code", "ibm-plex-mono", "commit-mono", "departure-mono",
-		"spleen", "pixel-operator-mono", "scientifica", "cozette",
+		"spleen", "ibm-vga-8x16", "pixel-operator-mono", "scientifica", "cozette",
 		"hack", "cascadia-code", "iosevka", "victor-mono", "inconsolata":
 		return value
 	default:

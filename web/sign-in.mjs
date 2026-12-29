@@ -1,3 +1,4 @@
+import { bindCapsLockWarning, bindSignInFocus } from "./assets/sign-in-focus.mjs";
 import { offerLoginToBrowser } from "./password-manager.mjs";
 
 // Sign-in support for the workspace page. When a sign-in ends (signed out
@@ -180,6 +181,8 @@ export class SignInRecovery {
     modal.appendChild(panel);
     // Keys typed here belong to the dialog, not to a terminal underneath.
     modal.addEventListener("keydown", event => event.stopPropagation());
+    bindSignInFocus(form, { modal: true });
+    bindCapsLockWarning(password);
 
     let countdown = null;
     const wait = seconds => {

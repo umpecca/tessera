@@ -36,6 +36,13 @@ test("the early theme follows the routed user before the remembered user", () =>
   assert.equal(fixture({ path: "/users/a%20b/sessions/project", values: { "tessera.theme.v1.a%20b": "studio" } }).root.dataset.theme, "studio");
 });
 
+test("SGI IRIX is cached and applied before first paint", () => {
+  const { startup, storage } = fixture();
+  startup.cacheTheme("alice", "sgi-irix");
+  const values = { ...Object.fromEntries(storage), "tessera-user": "alice" };
+  assert.equal(fixture({ values }).root.dataset.theme, "sgi-irix");
+});
+
 test("missing, malformed, and inaccessible caches cannot break startup", () => {
   for (const options of [{}, { blocked: true }, { path: "/users/%zz/sessions/project" },
     { values: { "tessera.theme.v1.default": "__proto__" } },

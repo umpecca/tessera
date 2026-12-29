@@ -1,6 +1,6 @@
 # Task 297: Connection speed test
 
-Status: complete (2026-12-16).
+Status: complete (2026-12-26 follow-up).
 
 ## Request
 
@@ -59,3 +59,28 @@ link or reverse proxy).
 - Updated docs/remote-access.md and CHANGELOG.md. No server-side result storage or background measurements.
 - Release preflight caught a mismatch in TestValidationAndBuiltInCodeParity. Added ST to the explicit server list. The S prefix already prevented a conflicting custom code.
 - After the correction, `go test ./internal/shortcuts`, `go test ./...` and `git diff --check` passed. The release JavaScript suite passed all 1,286 tests and `npm run verify:terminal-core` matched the bundled WASM.
+
+## Inactivity timeout follow-up (2026-12-26)
+
+User approved a 15-second inactivity timeout for Connection Speed Test.
+
+- [x] Stop stalled measurements and show “Connection timed out”.
+- [x] Restart the deadline on progress, including active uploads.
+- [x] Preserve completed results, allow immediate retry and keep cancellation distinct.
+- [x] Run focused and full Node tests, a simulated browser check and git diff --check.
+
+Scope is the browser test and related documentation. Keep ordinary stage errors independent.
+
+Each stage gets an abort signal and a resettable inactivity timer. Echoes,
+HTTP responses, downloaded chunks and upload progress renew the deadline.
+The upload uses XMLHttpRequest for progress events. Ping and download keep
+using fetch. On timeout the current stage records the error and the dialog
+offers Copy Results and Run Again. Updated the remote access guide and changelog.
+
+- node --test web/speed-test.test.mjs passed 11 tests, including simulated
+  stalls in all four stages, timer resets, cleanup, cancellation and retry.
+- node --test web/*.test.mjs passed 1,219 tests. git diff --check passed.
+- Headless WebKit with mocked network routes, echo, measurement clock and
+  clipboard showed the timeout after about 15.4 seconds of real elapsed time
+  with a stalled upload. The copied report retained HTTP, WebSocket and download
+  results and the retry completed. No live WAN or physical device measurement.

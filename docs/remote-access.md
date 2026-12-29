@@ -24,7 +24,12 @@ protocol overhead. On a metered connection, use **Cancel** to stop early.
 The test takes ten HTTP and ten WebSocket round trips. Jitter is the mean
 absolute difference between consecutive samples. A large gap between the
 two medians can help you investigate how a proxy handles interactive
-traffic. If WebSocket echo fails, the HTTP tests still run.
+traffic. If WebSocket echo is unavailable, the HTTP tests still run.
+
+After 15 seconds without progress, the test stops and shows **Connection
+timed out**. You can **Copy Results** to keep completed measurements or
+select **Run Again** immediately. A slow transfer can continue beyond
+15 seconds as long as data keeps moving.
 
 Download and upload start at 64 KiB and grow toward a two-second sample
 or 64 MiB per transfer. The displayed Mbit/s uses the final transfer in
@@ -179,8 +184,9 @@ downloads and plain HTTP over Tailscale. It is built from Xcode, not released.
 ## Local HTTPS for iPadOS
 
 Open the command palette and run **Local HTTPS...** (`LH`) to configure HTTPS
-without changing the service command line. Choose the HTTPS listener, add every
-DNS name and LAN or VPN IP address used to open Tessera. Saving creates
+without changing the service command line. Enter a listener such as `0.0.0.0:7332`
+or `[::]:7332`. Use a port from 1 to 65535, or 0 for automatic assignment.
+Add every DNS name and LAN or VPN IP address used to open Tessera. Saving creates
 Tessera's private root CA, stores the host configuration, and reloads the
 listeners in the running process. The primary listener remains available over
 HTTP on port 7331 while HTTPS uses port 7332 by default. RDP windows need HTTPS
@@ -209,6 +215,12 @@ CA's profile to Safari without another download from the server, lists the
 Settings steps, and shows whether iPadOS trusts the server once you return. An
 app can't install or trust a CA itself, so the install and full-trust steps in
 Settings stay manual.
+
+If a saved HTTPS shortcut shows a plain white T, open the workspace in Safari
+and check that it loads without a certificate warning. Open
+`https://<host-address>:7332/apple-touch-icon.png` using your HTTPS port to
+check for the blue-purple T. Return to the workspace and use **Share > Add
+to Home Screen** to create a new shortcut.
 
 Local HTTPS settings and certificate material, including the root CA's
 private key, are host-wide and persist in Tessera's SQLite database, which

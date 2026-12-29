@@ -47,6 +47,10 @@ export const terminalFonts = Object.freeze({
     label: "Spleen",
     family: '"Spleen", monospace',
   }),
+  "ibm-vga-8x16": Object.freeze({
+    label: "IBM VGA 8x16",
+    family: '"IBM VGA 8x16", monospace',
+  }),
   "pixel-operator-mono": Object.freeze({
     label: "Pixel Operator Mono",
     family: '"Pixel Operator Mono", monospace',

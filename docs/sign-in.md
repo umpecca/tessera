@@ -3,6 +3,12 @@
 Sign-in is off until you turn it on in **Settings → Sign-in**, or start
 Tessera with `-auth=system`, `-auth=file`, or CLI credentials.
 
+With a hardware keyboard, press **Tab** to move from Name to Password and
+**Shift+Tab** to go back. Press **Enter** in the password field to sign in.
+These shortcuts also work when your workspace asks you to sign in again.
+If your browser reports that Caps Lock is on, a warning appears below the
+password field as you type. You can still sign in with Caps Lock on.
+
 ## CLI account for one run
 
 ```sh

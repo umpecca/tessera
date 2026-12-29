@@ -26,7 +26,7 @@ test("Settings offers every application font and explains that the choice applie
   assert.deepEqual(select.children.map(option => [option.value, option.textContent]),
     Object.entries(terminalFonts).map(([id, font]) => [id, font.label]));
   assert.deepEqual(select.children.filter(option => option.selected).map(option => option.value), ["cozette"]);
-  const ids = ["spleen", "pixel-operator-mono", "scientifica", "cozette", "hack", "cascadia-code", "iosevka", "victor-mono", "inconsolata"];
+  const ids = ["spleen", "ibm-vga-8x16", "pixel-operator-mono", "scientifica", "cozette", "hack", "cascadia-code", "iosevka", "victor-mono", "inconsolata"];
   for (const id of ids) {
     assert.ok(select.children.some(option => option.value === id), `${id} is missing from Settings`);
     select.value = id;

@@ -121,6 +121,10 @@ test("Departure Mono face and redistribution license are bundled", () => {
 
 const pixelFontAssets = [
   {
+    family: "IBM VGA 8x16", faces: [["WebPlus_IBM_VGA_8x16.woff", 400]],
+    license: "IBMVGA8x16-LICENSE.txt", notices: [/VileR/, /Attribution-ShareAlike 4.0 International/],
+  },
+  {
     family: "Spleen", faces: [["Spleen-8x16.woff2", 400]],
     license: "Spleen-LICENSE.txt", notices: [/Frederic Cambus/, /Redistribution and use in source and binary forms/],
   },
@@ -175,9 +179,10 @@ for (const { family, faces, license, notices } of [...pixelFontAssets, ...addedF
       assert.ok(definition, `${filename} has no local @font-face`);
       assert.ok(definition.includes(`font-family: "${family}";`));
       assert.ok(definition.includes(`font-weight: ${weight};`));
-      if (filename.endsWith(".woff2")) {
-        assert.equal(bytes.toString("ascii", 0, 4), "wOF2", `${filename} is not WOFF2`);
-        assert.equal(bytes.readUInt32BE(8), bytes.length, `${filename} has a truncated WOFF2 header`);
+      if (filename.endsWith(".woff2") || filename.endsWith(".woff")) {
+        const signature = filename.endsWith(".woff2") ? "wOF2" : "wOFF";
+        assert.equal(bytes.toString("ascii", 0, 4), signature, `${filename} has the wrong font format`);
+        assert.equal(bytes.readUInt32BE(8), bytes.length, `${filename} has a truncated font header`);
       } else {
         const codepoints = fontCodepoints(path);
         for (let codepoint = 0x20; codepoint <= 0x7e; codepoint++) {

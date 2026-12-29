@@ -411,8 +411,8 @@ configured default; `Ctrl+0`/`Cmd+0` restores that default and shows 100%.
 
 Tessera uses the locally bundled Departure Mono font by default. Choose
 JetBrains Mono, Fira Code, IBM Plex Mono, Commit Mono, Hack, Cascadia Code,
-Iosevka, Victor Mono, Inconsolata, Departure Mono, Spleen, Pixel Operator Mono,
-scientifica or Cozette under
+Iosevka, Victor Mono, Inconsolata, Departure Mono, Spleen, IBM VGA 8x16,
+Pixel Operator Mono, scientifica or Cozette under
 **Settings → Fonts**; the per-user choice is persisted separately for phones
 and desktops/iPads, and applies immediately throughout Tessera, including
 terminals, window titles, menus, settings and phone controls in every theme.
@@ -426,7 +426,10 @@ The five added outline families include real regular and bold faces. Iosevka
 uses its standard narrow design, not the Extended or Term variant. These additions
 do not enable ligature shaping in the terminal's cell-by-cell canvas renderer.
 
-Pixel fonts are sharpest at their native sizes and integer multiples. Spleen
+Pixel fonts are sharpest at their native sizes and integer multiples.
+For **IBM VGA 8x16**, start at 16px for an 8×16 cell. Tessera bundles
+VileR’s [WebPlus edition](https://int10h.org/oldschool-pc-fonts/) for
+extended Unicode coverage and uses browser-synthesized bold. Spleen
 uses the 8×16 design (start at 16px); Pixel Operator Mono also targets 16px.
 Departure Mono targets 11px. Cozette uses the browser-compatible vector face
 of its 6×13 design; its appearance, like scientifica's, depends on size, browser

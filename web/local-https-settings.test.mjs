@@ -41,6 +41,27 @@ test("builds and validates an enabled Local HTTPS draft", () => {
   assert.equal(draft.httpsAddress, "0.0.0.0:7332");
 });
 
+test("Local HTTPS rejects missing, malformed and out-of-range ports before enrollment", () => {
+  const draft = localHTTPSDraft({ enabled: true, dnsNames: "tessera.local" });
+  for (const address of ["", "host", "host:", "host:7332:1", "::1:7332", "[::1]"]) {
+    assert.match(validateLocalHTTPSDraft({ ...draft, httpsAddress: address }), /host:port/, address);
+  }
+  for (const port of ["abc", "-1", "+5", " 80", "80.5", "0x50", "1e3", "65536", "99999"]) {
+    assert.match(validateLocalHTTPSDraft({ ...draft, httpsAddress: "host:" + port }), /port number/, port);
+  }
+  assert.equal(validateLocalHTTPSDraft({ ...draft, enabled: false }), "");
+});
+
+test("Local HTTPS accepts numeric boundaries and preserves active named listeners", () => {
+  const draft = localHTTPSDraft({ enabled: true, dnsNames: "tessera.local" });
+  for (const address of [":7332", "localhost:8443", "127.0.0.1:0", "[::]:1", "[fd00::1]:65535"]) {
+    assert.equal(validateLocalHTTPSDraft({ ...draft, httpsAddress: address }), "", address);
+  }
+  const current = { ...draft, httpsAddress: "host:https" };
+  assert.equal(validateLocalHTTPSDraft({ ...current, dnsNames: ["new.local"] }, current), "");
+  assert.match(validateLocalHTTPSDraft({ ...current, httpsAddress: "host:abc" }, current), /port number/);
+});
+
 test("requires a certificate identity", () => {
   const noNames = localHTTPSDraft({ enabled: true, httpsAddress: "0.0.0.0:7331" });
   assert.match(validateLocalHTTPSDraft(noNames), /DNS name or IP/);

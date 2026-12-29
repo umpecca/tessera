@@ -80,6 +80,11 @@ func (a *API) staticFiles() http.HandlerFunc {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 
+		// Serve Safari's root icon requests directly, without a redirect.
+		if r.URL.Path == "/apple-touch-icon.png" || r.URL.Path == "/apple-touch-icon-precomposed.png" {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/assets/tessera-app-icon-180.png"
+		}
 		requestPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if requestPath == "" || requestPath == "." {
 			serveIndex(w, r, webFS, buildHash)

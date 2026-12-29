@@ -132,6 +132,13 @@ dialog and Escape closes it. Diagnostics runs only while its page is selected.
 
 ## Themes
 
+Choose **SGI IRIX** under **Settings → Appearance → Theme → Current** for
+an Indigo Magic–inspired blue gradient desktop, beveled gray controls and
+lavender title bars on active windows. The raised bar at the left opens the
+window menu. The small and large squares at the right minimize and maximize.
+Double-click the title to maximize or press **Alt+F10** to restore.
+Custom background images, fonts and terminal colors stay in place.
+
 Choose **Operator** under **Settings → Appearance → Theme → Current** for charcoal surfaces,
 mint accents, a softly lit active pane, and dotted title-bar grips. Windows stay
 movable and resizable, with 32px desktop title bars (48px for touch), ordinary

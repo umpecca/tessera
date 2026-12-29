@@ -310,7 +310,7 @@ export function createPreferences(dependencies, platform = globalThis) {
     platform.document.documentElement.dataset.theme = feature.themeID;
     platform.window.tesseraStartup?.cacheTheme(dependencies.navigation().currentUser, feature.themeID);
     dependencies.geometry().reflowDockedPanesForTheme();
-    // Operator puts its title bar inside the window; other themes use an
+    // Operator and SGI IRIX use internal title bars. Other themes use an
     // external tab. Re-measure contents after the chrome changes, never on move.
     for (const rect of dependencies.desktop().rectangles) {
       dependencies.terminal().requestTerminalFit(rect);
@@ -478,6 +478,9 @@ export function createPreferences(dependencies, platform = globalThis) {
       },
       "oled-terminal": {
         label: "OLED Terminal",
+      },
+      "sgi-irix": {
+        label: "SGI IRIX",
       },
       operator: {
         label: "Operator",

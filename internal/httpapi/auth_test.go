@@ -150,6 +150,9 @@ func TestSignedOutRequests(t *testing.T) {
 	if login.Code != http.StatusOK || !strings.Contains(body, `autocomplete="current-password"`) || !strings.Contains(body, `autocomplete="username"`) {
 		t.Fatalf("login page = %d", login.Code)
 	}
+	if !strings.Contains(body, `<script type="module" src="/assets/sign-in-focus.mjs"></script>`) || !publicPath("/assets/sign-in-focus.mjs") {
+		t.Fatal("login page needs the keyboard navigation module before sign-in")
+	}
 	if login.Header().Get("Cache-Control") != "no-store" || login.Header().Get("Referrer-Policy") != "same-origin" {
 		t.Fatal("login page must not be cached and must keep its origin on form posts")
 	}

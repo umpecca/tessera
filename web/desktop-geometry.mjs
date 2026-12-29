@@ -108,8 +108,13 @@ export function createGeometry(dependencies, platform = globalThis) {
     }
   }
 
+  function hasInternalTitleBar() {
+    const theme = dependencies.preferences().themeID;
+    return theme === "operator" || theme === "sgi-irix";
+  }
+
   function dockTopInset() {
-    return dependencies.preferences().themeID === "oled-terminal" || dependencies.preferences().themeID === "operator" ? 0 : dependencies.desktop().tabHeight;
+    return dependencies.preferences().themeID === "oled-terminal" || hasInternalTitleBar() ? 0 : dependencies.desktop().tabHeight;
   }
 
   function dockedPaneBox(action, bounds, inset = feature.dockTopInset()) {
@@ -228,7 +233,7 @@ export function createGeometry(dependencies, platform = globalThis) {
     }
 
     const bounds = dependencies.desktop().board.getBoundingClientRect();
-    const inset = dependencies.preferences().themeID === "operator" ? 0 : dependencies.desktop().tabHeight;
+    const inset = hasInternalTitleBar() ? 0 : dependencies.desktop().tabHeight;
     const usableHeight = Math.max(16, bounds.height - inset);
     const columns = Math.ceil(Math.sqrt(panes.length));
     const rows = Math.ceil(panes.length / columns);

@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"tessera/web"
 )
 
 func testWebFS(appJS string) fstest.MapFS {
@@ -249,5 +252,30 @@ func TestAssetsOnDiskAreNeitherRewrittenNorCachedForGood(t *testing.T) {
 	}
 	if body := response.Body.String(); body != `import { x } from "./terminal-reconnect.mjs";` {
 		t.Errorf("disk asset was rewritten: %s", body)
+	}
+}
+
+func TestHomeScreenTouchIcon(t *testing.T) {
+	const link = `rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"`
+	if !strings.Contains(loginPageSource, link) {
+		t.Error("missing sign-in page touch icon")
+	}
+	want, err := web.Files.ReadFile("assets/tessera-app-icon-180.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := (&API{WebFS: web.Files}).staticFiles()
+	for _, path := range []string{"/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"} {
+		if !publicPath(path) {
+			t.Errorf("%s requires sign-in", path)
+		}
+		for _, scheme := range []string{"http", "https"} {
+			req := httptest.NewRequest(http.MethodGet, scheme+"://example.test"+path, nil)
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), want) {
+				t.Errorf("%s: got %d %s, want embedded Tessera touch icon", req.URL, rec.Code, rec.Header().Get("Content-Type"))
+			}
+		}
 	}
 }

@@ -1,6 +1,6 @@
 # Task 123: Configure local HTTPS from the command palette
 
-Status: complete
+Status: complete (2026-12-26 follow-up)
 
 Add a Local HTTPS settings modal that is opened from the command palette so
 operators can configure Tessera's built-in private certificate authority
@@ -47,3 +47,25 @@ Validation:
   startup, idempotent terminal shutdown, Windows/Unix port-conflict reporting,
   and command-palette modal behavior
 - `git diff --check` passed
+
+## Port validation follow-up (2026-12-26)
+
+User approved checking Local HTTPS ports before opening the enrollment tab
+or submitting settings. Limit changes to the form, tests and documentation.
+
+- [x] Reject missing, nonnumeric and out-of-range ports with a useful message.
+- [x] Preserve wildcard, DNS, IPv4 and bracketed IPv6 hosts, automatic port 0,
+  unchanged active named ports and the ability to disable HTTPS.
+- [x] Check focused and full Node tests, simulated dialog submission and git diff --check.
+
+The server uses net.LookupPort, so active named ports can already exist.
+Leave host validation and listener availability checks with the server.
+
+Updated the settings validator, dialog, regression tests, remote access guide
+and changelog. New listener values require numeric ports.
+
+- node --test web/local-https-settings.test.mjs passed 9 tests.
+- node --test web/*.test.mjs passed 1,214 tests. git diff --check passed.
+- Headless WebKit with mocked popup and save calls confirmed host:, host:abc
+  and host:99999 showed errors without either call. [::1]:8443 triggered
+  both once. No live server settings were changed.

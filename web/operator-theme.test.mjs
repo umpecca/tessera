@@ -68,11 +68,13 @@ test("Operator docking is flush and maximization resets a scrolled desktop", () 
   const context = { themeID: "operator", tabHeight: 24 };
   const inset = appFunction("dockTopInset", context);
   assert.equal(inset(), 0);
+  context.themeID = "sgi-irix";
+  assert.equal(inset(), 0);
   context.themeID = "studio";
   assert.equal(inset(), 24);
   context.themeID = "oled-terminal";
   assert.equal(inset(), 0);
-  for (const themeID of ["operator", "studio"]) {
+  for (const themeID of ["operator", "sgi-irix", "studio"]) {
     const board = { scrollLeft: 498, scrollTop: 120, getBoundingClientRect: () => ({ width: 390, height: 844 }) };
     const window = { scrollX: 0, scrollY: 0, scrollTo() { assert.fail("the page was not scrolled"); } };
     const context = { themeID, board, window, setRectangle: (_, box) => geometry = { ...box } };
@@ -99,8 +101,8 @@ test("a page or board scrolled by focus is put back", () => {
   assert.equal(scrolls.length, 1, "nothing to do");
 });
 
-test("Cascade Arrange includes Operator title bars while retaining the other themes' inset", () => {
-  for (const [themeID, inset] of [["operator", 0], ["studio", 24], ["oled-terminal", 24]]) {
+test("Cascade Arrange includes Operator and SGI IRIX title bars while retaining the other themes' inset", () => {
+  for (const [themeID, inset] of [["operator", 0], ["sgi-irix", 0], ["studio", 24], ["oled-terminal", 24]]) {
     const rect = { id: "one", kind: "terminal", x: 40, y: 70, width: 300, height: 200 };
     appFunction("arrangeWindowsOut", {
       themeID, tabHeight: 24, rectangles: [rect], arrangeOutSnapshot: null, isArrangingWindows: false,

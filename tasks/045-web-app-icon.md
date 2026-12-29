@@ -1,6 +1,6 @@
 # Task 045: Web app and tray icon
 
-Status: complete
+Status: implemented, pending iPadOS verification (2026-12-26 follow-up).
 
 Use `C:\Users\Administrator\Downloads\tessera.png` as Tessera's web
 application icon and installed home-screen icon.
@@ -40,3 +40,28 @@ application icon and installed home-screen icon.
 - Visually inspected the generated 192px icon, verified all nine ICO
   resolutions, and passed focused desktop/web/API tests, `go test ./...`, and
   `git diff --check`.
+
+## HTTPS iPadOS Home Screen follow-up (2026-12-26)
+
+User clarified with a screenshot that the HTTPS Home Screen shortcut on
+iPadOS shows a plain white T. Use the existing approved blue-purple artwork
+on the sign-in page and workspace, including Safari's root icon paths.
+Keep native apps unchanged.
+
+- [x] Both pages advertise the same fresh Apple touch icon URL.
+- [x] Root touch icon requests work before sign-in over HTTP and HTTPS.
+- [x] Verify embedded assets and HTTP handlers with Go tests and git diff --check.
+- [ ] Confirm the saved icon on a physical iPad.
+
+The workspace and login page now link to /apple-touch-icon.png. Both that
+path and /apple-touch-icon-precomposed.png serve the existing 180px artwork
+instead of returning HTML or redirecting to login. Versioned the manifest
+PNG URLs to refresh cached artwork. The desktop ICO change was dropped
+after the iPadOS clarification.
+
+- go test ./web ./internal/httpapi passed with local test listeners enabled
+  after a sandbox bind denial. Handler tests use simulated HTTP and HTTPS
+  requests and compare the response bytes with the embedded PNG.
+- git diff --check passed.
+- Pending physical verification with Safari > Share > Add to Home Screen
+  on the updated HTTPS server. The cause of the fallback letter is unconfirmed.

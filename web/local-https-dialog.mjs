@@ -234,7 +234,7 @@ export function createHttps(dependencies, platform = globalThis) {
         dnsNames: dnsNames.value,
         ipAddresses: ipAddresses.value,
       });
-      const validation = validateLocalHTTPSDraft(draft);
+      const validation = validateLocalHTTPSDraft(draft, config);
       if (validation) {
         status.textContent = validation;
         status.classList.add("is-error");

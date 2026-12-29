@@ -14,7 +14,7 @@ func TestTopLevelBrowserAssetsAreEmbedded(t *testing.T) {
 	if _, err := fs.Stat(Files, "startup.js"); err != nil {
 		t.Errorf("early startup script is not embedded: %v", err)
 	}
-	for _, name := range []string{"manifest.webmanifest", "speed-test.mjs", "browser-pane.mjs", "oled-border-size.mjs", "pane-activation.mjs", "terminal-input.mjs", "terminal-keyboard.mjs", "terminal-settings.mjs", "workspace-concurrency.mjs", "clipboard-bridge.mjs", "compatibility.mjs", "extensions/firefox-clipboard.json", "extensions/tessera-clipboard-dev.zip", "extensions/firefox-clipboard-help.html", "extensions/clipboard-help.css", "assets/NotoSansSymbols2-Regular.ttf", "assets/NotoSansSymbols2-OFL.txt"} {
+	for _, name := range []string{"manifest.webmanifest", "assets/sign-in-focus.mjs", "speed-test.mjs", "browser-pane.mjs", "oled-border-size.mjs", "pane-activation.mjs", "terminal-input.mjs", "terminal-keyboard.mjs", "terminal-settings.mjs", "workspace-concurrency.mjs", "clipboard-bridge.mjs", "compatibility.mjs", "extensions/firefox-clipboard.json", "extensions/tessera-clipboard-dev.zip", "extensions/firefox-clipboard-help.html", "extensions/clipboard-help.css", "assets/WebPlus_IBM_VGA_8x16.woff", "assets/IBMVGA8x16-LICENSE.txt", "assets/NotoSansSymbols2-Regular.ttf", "assets/NotoSansSymbols2-OFL.txt"} {
 		if _, err := fs.Stat(Files, name); err != nil {
 			t.Errorf("embedded asset %q: %v", name, err)
 		}
@@ -91,7 +91,7 @@ func TestWebAppIconAssets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read embedded index: %v", err)
 	}
-	for _, name := range []string{"tessera-app-icon-180.png", "tessera-app-icon-192.png"} {
+	for _, name := range []string{"/apple-touch-icon.png", "tessera-app-icon-192.png"} {
 		if !strings.Contains(string(index), name) {
 			t.Errorf("index.html does not reference %q", name)
 		}
@@ -111,9 +111,9 @@ func TestWebAppIconAssets(t *testing.T) {
 		t.Fatalf("decode manifest: %v", err)
 	}
 	wantedIcons := map[string]string{
-		"/assets/tessera-app-icon-192.png":          "any",
-		"/assets/tessera-app-icon-512.png":          "any",
-		"/assets/tessera-app-icon-maskable-512.png": "maskable",
+		"/assets/tessera-app-icon-192.png?v=2":          "any",
+		"/assets/tessera-app-icon-512.png?v=2":          "any",
+		"/assets/tessera-app-icon-maskable-512.png?v=2": "maskable",
 	}
 	for _, icon := range manifest.Icons {
 		if purpose, ok := wantedIcons[icon.Source]; ok && icon.Purpose == purpose {

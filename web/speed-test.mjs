@@ -26,17 +26,40 @@ export function megabitsPerSecond(bytes, elapsedMs) {
   return bytes * 8 / (1000 * elapsedMs);
 }
 
-function echoLatency(platform, signal) {
+async function measureStage(platform, parent, measure) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer;
+  function progress() {
+    platform.clearTimeout(timer);
+    if (!signal.aborted) {
+      timer = platform.setTimeout(() => controller.abort(new DOMException("Connection timed out", "TimeoutError")), 15000);
+    }
+  }
+  const cancel = () => controller.abort(parent.reason);
+  parent.addEventListener("abort", cancel, { once: true });
+  // A fetch waiting for sign-in recovery may not settle immediately on abort.
+  const stopped = new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  try {
+    progress();
+    return await Promise.race([stopped, measure(signal, progress)]);
+  } finally {
+    platform.clearTimeout(timer);
+    parent.removeEventListener("abort", cancel);
+  }
+}
+
+function echoLatency(platform, signal, progress) {
   return new Promise((resolve, reject) => {
     const url = new URL("/api/speed-test/ws", platform.location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new platform.WebSocket(url);
     const times = [];
     let start;
-    const timeout = platform.setTimeout(() => finish(new Error("WebSocket timed out")), 15000);
     const abort = () => finish(signal.reason);
     function finish(error) {
-      platform.clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
       socket.onclose = socket.onerror = socket.onmessage = socket.onopen = null;
       socket.close();
@@ -44,6 +67,7 @@ function echoLatency(platform, signal) {
       else resolve(latencyStats(times));
     }
     function send() {
+      progress();
       start = platform.performance.now();
       socket.send(String(times.length));
     }
@@ -59,15 +83,42 @@ function echoLatency(platform, signal) {
   });
 }
 
-async function request(platform, path, signal, body) {
+async function request(platform, path, signal, progress) {
   const response = await platform.fetch("/api/speed-test/" + path, {
-    method: body ? "POST" : "GET", body, cache: "no-store", signal,
+    cache: "no-store", signal,
   });
+  signal.throwIfAborted();
+  progress();
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response;
 }
 
-async function transfer(platform, direction, signal, update) {
+// Fetch does not report upload progress. Track bytes sent so that slow
+// uploads keep their idle deadline alive until the server acknowledges them.
+async function upload(platform, body, signal, progress) {
+  const xhr = new platform.XMLHttpRequest();
+  xhr.open("POST", "/api/speed-test/upload");
+  xhr.responseType = "json";
+  const cancel = () => xhr.abort();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await new Promise((resolve, reject) => {
+      xhr.upload.onprogress = progress;
+      xhr.onprogress = progress;
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response?.bytes);
+        else reject(new Error(`HTTP ${xhr.status}`));
+      };
+      xhr.onerror = () => reject(new Error("Upload failed"));
+      xhr.onabort = () => reject(signal.reason);
+      xhr.send(body);
+    });
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+async function transfer(platform, direction, signal, progress, update) {
   let bytes = firstSize;
   let finalSample = false;
   while (bytes) {
@@ -79,17 +130,18 @@ async function transfer(platform, direction, signal, update) {
       // getRandomValues accepts at most 64 KiB per call. Prepare outside the timed interval.
       for (let i = 0; i < bytes; i += firstSize) platform.crypto.getRandomValues(body.subarray(i, i + firstSize));
     }
+    progress();
     const start = platform.performance.now();
     let received = 0;
     if (body) {
-      const response = await request(platform, "upload", signal, body);
-      received = (await response.json()).bytes;
+      received = await upload(platform, body, signal, progress);
     } else {
-      const response = await request(platform, "download?bytes=" + bytes, signal);
+      const response = await request(platform, "download?bytes=" + bytes, signal, progress);
       const reader = response.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (value.byteLength) progress();
         received += value.byteLength;
       }
     }
@@ -109,12 +161,14 @@ async function transfer(platform, direction, signal, update) {
 
 export async function runSpeedTest(signal, update, platform = globalThis) {
   const stages = {
-    http: async () => {
+    http: async (signal, progress) => {
       const times = [];
       for (let i = 0; i < sampleCount; i++) {
         const start = platform.performance.now();
-        const response = await request(platform, "ping", signal);
+        const response = await request(platform, "ping", signal, progress);
         const { version } = await response.json();
+        signal.throwIfAborted();
+        progress();
         times.push(platform.performance.now() - start);
         if (!i || i === sampleCount - 1) {
           const protocol = platform.performance.getEntriesByName?.(response.url).at(-1)?.nextHopProtocol;
@@ -123,18 +177,19 @@ export async function runSpeedTest(signal, update, platform = globalThis) {
       }
       return latencyStats(times);
     },
-    websocket: () => echoLatency(platform, signal),
-    download: () => transfer(platform, "download", signal, update),
-    upload: () => transfer(platform, "upload", signal, update),
+    websocket: (signal, progress) => echoLatency(platform, signal, progress),
+    download: (signal, progress) => transfer(platform, "download", signal, progress, update),
+    upload: (signal, progress) => transfer(platform, "upload", signal, progress, update),
   };
   for (const [name, measure] of Object.entries(stages)) {
     signal.throwIfAborted();
     update({ status: "Testing " + ({ http: "HTTP latency", websocket: "WebSocket latency" }[name] || name) });
     try {
-      update({ [name]: await measure() });
+      update({ [name]: await measureStage(platform, signal, measure) });
     } catch (error) {
       signal.throwIfAborted();
       update({ [name]: { error: error.message || "Unavailable" } });
+      if (error.name === "TimeoutError") throw error;
     }
   }
 }

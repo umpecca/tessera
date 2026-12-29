@@ -2,7 +2,7 @@
 // Keep this independent of the app's module graph and its network requests.
 (() => {
   const root = document.documentElement;
-  const themeIDs = ["next-tessera", "studio", "hacker", "dark-professional", "oled-terminal", "operator"];
+  const themeIDs = ["next-tessera", "studio", "hacker", "dark-professional", "oled-terminal", "sgi-irix", "operator"];
   const cacheKey = user => `tessera.theme.v1.${encodeURIComponent(user)}`;
   try {
     const route = location.pathname.match(/^\/users\/([^/]+)\/sessions\/[^/]+\/?$/);
