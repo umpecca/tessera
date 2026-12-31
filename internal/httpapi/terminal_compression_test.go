@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"tessera/internal/store"
@@ -26,7 +27,13 @@ func TestTerminalSocketNegotiatesCompression(t *testing.T) {
 	manager := terminal.NewManager()
 	t.Cleanup(manager.Close)
 	api := &API{Store: st, Terminals: manager}
-	server := httptest.NewServer(http.HandlerFunc(api.terminalSession))
+	// httptest stops tracking the connection at upgrade, before the handler
+	// finishes using the store and terminal manager.
+	handlerDone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(handlerDone)
+		api.terminalSession(w, r)
+	}))
 	t.Cleanup(server.Close)
 
 	dialer := websocket.Dialer{EnableCompression: true}
@@ -35,7 +42,14 @@ func TestTerminalSocketNegotiatesCompression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() {
+		conn.Close()
+		select {
+		case <-handlerDone:
+		case <-time.After(5 * time.Second):
+			t.Error("terminal WebSocket handler did not return within 5s of disconnect")
+		}
+	})
 	if extensions := response.Header.Get("Sec-WebSocket-Extensions"); !strings.Contains(extensions, "permessage-deflate") {
 		t.Fatalf("terminal socket did not negotiate compression: %q", extensions)
 	}
