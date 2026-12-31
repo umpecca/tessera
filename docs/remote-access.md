@@ -160,11 +160,16 @@ workspace on its next change.
 choice is kept per browser. Reaching Tessera from away from home is best done
 over Tailscale or another VPN with [sign-in](sign-in.md) on.
 
+For terminal alerts while an installed iPad app is suspended, see
+[Background notifications](terminal.md#background-notifications).
+
 ## Focus after returning to the app
 
 In an installed Home Screen web app, returning to the foreground restores keyboard
-focus to the current visible foreground pane when focus was lost. Ordinary browser
-tabs keep their existing behavior. The updated native iPad app does the same after
+focus to the current visible foreground pane when focus was lost. For terminals,
+Tessera checks again for about a second in case focus drops as the app resumes.
+Typing or tapping stops these checks. Ordinary browser tabs keep their existing
+behavior. The updated native iPad app does the same after
 foreground entry or device unlock; update both the app and Tessera server.
 
 This does not select/raise another pane, send a keystroke or force a shell resize.
@@ -218,7 +223,7 @@ Settings stay manual.
 
 If a saved HTTPS shortcut shows a plain white T, open the workspace in Safari
 and check that it loads without a certificate warning. Open
-`https://<host-address>:7332/apple-touch-icon.png` using your HTTPS port to
+`https://<host-address>:7332/apple-touch-icon.png?v=3` using your HTTPS port to
 check for the blue-purple T. Return to the workspace and use **Share > Add
 to Home Screen** to create a new shortcut.
 

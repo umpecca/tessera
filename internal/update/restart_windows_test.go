@@ -27,7 +27,7 @@ func TestSpawnReplacementStartsReleasedChild(t *testing.T) {
 	t.Setenv("TESSERA_RESTART_TEST_HELPER", "1")
 	t.Setenv("TESSERA_RESTART_TEST_OUTPUT", outputPath)
 	u := &Updater{exePath: os.Args[0]}
-	if err := u.spawnReplacement(5 * time.Second); err != nil {
+	if err := u.spawnReplacement(5*time.Second, nil); err != nil {
 		t.Fatalf("spawn replacement: %v", err)
 	}
 

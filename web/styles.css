@@ -3360,6 +3360,8 @@ button.rdp-video.is-active {
   }
 }
 
+.settings-row[hidden] { display: none; }
+
 .settings-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -5949,3 +5951,22 @@ html[data-phone-selecting] .is-phone-open .terminal-container {
   .speed-test-body { padding: 10px; }
   .speed-test table { font-size: 0.625rem; }
 }
+
+.notification-history {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.notification-history summary { padding: 8px; cursor: pointer; }
+.notification-history button, .notification-history p {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--pane-bg);
+  border: 1px solid var(--divider);
+}
+.notification-history button { cursor: pointer; }
+.notification-history button:is(:hover, :focus-visible) { background: var(--highlight-bg); }

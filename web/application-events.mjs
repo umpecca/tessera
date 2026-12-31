@@ -1,5 +1,46 @@
 import { createForegroundFocus } from "./foreground-focus.mjs";
 
+// Safari can skip buttons during native Tab navigation. Resolve the current
+// overlay on each keypress because dialogs can open over other dialogs and
+// replace their controls while a request is pending.
+function handleModalTab(event, { document, window }) {
+  if (event.key !== "Tab" || event.defaultPrevented || event.isComposing ||
+      event.ctrlKey || event.altKey || event.metaKey) return;
+
+  // showModal() uses the browser top layer. Tessera's other overlays stack
+  // by z-index, with the later sibling on top when their levels match.
+  let modal = document.querySelector("dialog[open]");
+  if (!modal) {
+    let highest = -Infinity;
+    for (const overlay of document.querySelectorAll(
+      ":is(.settings-modal, .command-palette, .directory-browser, .user-select, .phone-sheet):not([hidden])"
+    )) {
+      if (!overlay.getClientRects().length || overlay.closest("[inert]")) continue;
+      const style = window.getComputedStyle(overlay);
+      if (style.visibility !== "visible") continue;
+      const level = Number(style.zIndex) || 0;
+      if (level >= highest) {
+        modal = overlay;
+        highest = level;
+      }
+    }
+  }
+  // Find belongs to one pane. Only cycle its controls while it owns focus.
+  if (!modal) modal = document.activeElement?.closest?.(".terminal-find");
+  if (!modal) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  const controls = [...modal.querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex]")]
+    .filter(control => control.tabIndex >= 0 && !control.matches(':disabled, [aria-disabled="true"], [role="dialog"], [role="alertdialog"]')
+      && !control.closest("[hidden], [inert]") && control.getClientRects().length
+      && window.getComputedStyle(control).visibility === "visible");
+  if (!controls.length) return;
+  const current = controls.indexOf(document.activeElement);
+  const next = event.shiftKey ? (current <= 0 ? controls.length - 1 : current - 1) : (current + 1) % controls.length;
+  controls[next].focus();
+}
+
 // Browser/desktop event registration and application startup wiring.
 // State is owned here. Dependencies are lazy feature providers, so construction
 // has no DOM/network effects and the composition root can link cyclic UI actions.
@@ -50,6 +91,7 @@ export function createEvents(dependencies, platform = globalThis) {
     // A user's next choice always beats pending foreground work.
     platform.document.addEventListener("pointerdown", foregroundFocus.cancel, { capture: true });
     platform.document.addEventListener("keydown", foregroundFocus.cancel, { capture: true });
+    platform.document.addEventListener("keydown", event => handleModalTab(event, platform), { capture: true });
   }
 
   function registerDesktopEvents() {

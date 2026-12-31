@@ -27,8 +27,12 @@ const defaultAPIBase = "https://api.github.com"
 // maxAssetBytes bounds a download whose release metadata gives no size.
 const maxAssetBytes = 512 << 20
 
+// MaxReplacementHashBytes bounds the one-shot credential pipe on both ends.
+const MaxReplacementHashBytes = 512
+
 const (
 	replacementReadyEnvironment = "TESSERA_UPDATE_READY_FILE"
+	replacementHashEnvironment  = "TESSERA_UPDATE_HASH_STDIN"
 	replacementReadyTimeout     = 30 * time.Second
 )
 
@@ -328,10 +332,38 @@ func (u *Updater) RequestRestart() {
 // waits for it to acknowledge that the server started. The caller must release
 // the listen socket and other process resources via graceful shutdown first.
 func (u *Updater) SpawnReplacement() error {
-	return u.spawnReplacement(replacementReadyTimeout)
+	return u.spawnReplacement(replacementReadyTimeout, nil)
 }
 
-func (u *Updater) spawnReplacement(timeout time.Duration) error {
+// SpawnReplacementWithHash replaces the exhausted password input with a
+// one-use pipe. Only the protocol marker goes into the environment.
+func (u *Updater) SpawnReplacementWithHash(hash string) error {
+	if len(hash) == 0 || len(hash) > MaxReplacementHashBytes {
+		return errors.New("invalid replacement password hash length")
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("create replacement input: %w", err)
+	}
+	defer reader.Close()
+	// The bounded PHC string fits in an empty pipe before the child starts.
+	_, err = io.WriteString(writer, hash)
+	closeErr := writer.Close()
+	if err != nil {
+		return fmt.Errorf("write replacement input: %w", err)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close replacement input: %w", closeErr)
+	}
+	return u.spawnReplacement(replacementReadyTimeout, reader)
+}
+
+// ReplacementHashInput identifies a self-update with a dedicated stdin pipe.
+func ReplacementHashInput() bool {
+	return os.Getenv(replacementReadyEnvironment) != "" && os.Getenv(replacementHashEnvironment) == "1"
+}
+
+func (u *Updater) spawnReplacement(timeout time.Duration, stdin *os.File) error {
 	ready, err := os.CreateTemp("", "tessera-update-ready-*")
 	if err != nil {
 		return fmt.Errorf("create replacement readiness marker: %w", err)
@@ -348,7 +380,13 @@ func (u *Updater) spawnReplacement(timeout time.Duration) error {
 
 	env := environmentWithout(os.Environ(), replacementReadyEnvironment)
 	env = append(env, replacementReadyEnvironment+"="+readyPath)
-	if err := restartReplacement(u.exePath, os.Args[1:], env); err != nil {
+	env = environmentWithout(env, replacementHashEnvironment)
+	if stdin == nil {
+		stdin = os.Stdin
+	} else {
+		env = append(env, replacementHashEnvironment+"=1")
+	}
+	if err := restartReplacement(u.exePath, os.Args[1:], env, stdin); err != nil {
 		return fmt.Errorf("start replacement: %w", err)
 	}
 
@@ -393,6 +431,7 @@ func signalReplacement(message string) error {
 	if readyPath == "" {
 		return nil
 	}
+	_ = os.Unsetenv(replacementHashEnvironment)
 	if err := os.Unsetenv(replacementReadyEnvironment); err != nil {
 		return fmt.Errorf("clear replacement readiness environment: %w", err)
 	}

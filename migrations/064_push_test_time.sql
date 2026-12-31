@@ -1,0 +1,1 @@
+ALTER TABLE web_push_devices ADD COLUMN last_test INTEGER NOT NULL DEFAULT 0;

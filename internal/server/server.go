@@ -90,6 +90,7 @@ type Server struct {
 	defaultAddress string
 	store          *store.Store
 	terminals      *terminal.Manager
+	push           *httpapi.WebPush
 	rdpSessions    *rdpsession.Manager
 	serveErr       chan error
 	startupOutput  io.Writer
@@ -165,6 +166,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 	}
 
 	application := &app.App{
+		Push:           &httpapi.WebPush{},
 		Store:          st,
 		Terminals:      terminalManager,
 		WebFS:          webFS,
@@ -188,6 +190,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 
 	srv := &Server{
 		handler:        application.Handler(),
+		push:           application.Push,
 		defaultAddress: opts.Addr,
 		store:          st,
 		terminals:      terminalManager,
@@ -198,6 +201,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 	}
 	if err := srv.startListeners(httpsConfig); err != nil {
 		terminalManager.Close()
+		srv.push.Stop()
 		_ = st.Close()
 		return nil, err
 	}
@@ -347,6 +351,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.shutdownListenersLocked(ctx)
 	s.listenerMu.Unlock()
 	s.terminals.Close()
+	s.push.Stop()
 	s.rdpSessions.Shutdown(ctx)
 	if closeErr := s.store.Close(); closeErr != nil && err == nil {
 		err = closeErr

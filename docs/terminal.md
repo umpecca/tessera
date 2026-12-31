@@ -95,7 +95,8 @@ next older one and `Shift+Enter` (`Cmd+Shift+G`, `Shift+F3`) to the next
 newer, scrolling it into view, and the count reads "3 of 12" from the oldest.
 Output that arrives while the bar is open is searched too, and the selected
 match stays put. A full-screen program's screen (Vim, less) is searched while
-it shows. `Escape` closes the bar and puts the keyboard back in the terminal.
+it shows. `Tab` and `Shift+Tab` cycle through the search field and enabled
+buttons. Press `Escape` from any of them to resume typing in the terminal.
 
 Shells that mark their prompts with OSC 133 get two more things. At the shell,
 `Cmd+Up` and `Cmd+Down` (`Ctrl+Shift+Page Up`/`Page Down` off an Apple
@@ -230,10 +231,11 @@ window you aren't looking at with a dot on its icon and `[bell]` or
 `[notification]` in window lists until you show it; this works whether or
 not the window's output is paused. Notifications also appear in the page's
 corner, and clicking one opens the window. **Settings → Terminal → System
-notifications** also shows them as system notifications while Tessera is in
-the background, where the browser allows it (Safari on iPad only for a Home
-Screen web app). A notification sent while no browser was connected is shown
-on the next one to connect. Bells in the window you are using do nothing.
+notifications** can show alerts while the page is still running, where the
+browser allows it. To receive alerts with the page suspended or closed, use
+[Background notifications](#background-notifications). A notification sent
+while no browser was connected is shown on the next one to connect. Bells in
+the window you are using do nothing.
 
 A command that runs for 5 seconds or more and finishes in a window you aren't
 looking at gets a notice too, as in Ghostty: "`make all` · Failed with exit
@@ -262,6 +264,69 @@ or stream files/stdin incrementally as Opus using FFmpeg, with selectable
 bitrate and buffering. Both mix with local per-terminal mute. See [terminal audio](terminal-audio.md)
 for the private escape-sequence protocol. The audio and file CLI programs are
 maintained and released in an independent repository.
+
+## Background notifications
+
+1. Open Tessera over [trusted HTTPS](remote-access.md#local-https-for-ipados)
+   and sign in. On [iPadOS 16.4 or later](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/),
+   launch the app from the Home Screen. A certificate warning can prevent the
+   notification worker from registering.
+2. In **Settings → Terminal**, find **Background notifications**, tap
+   **Turn on** and allow notifications. This replaces page-only system alerts
+   on this device. If permission is blocked, change it in system settings.
+3. Under **Device status**, tap **Send Test Notification**. The first
+   confirmation means the push service accepted the request. **Test received
+   on this device** means the browser reported showing it. Check your Lock
+   Screen or Notification Center to see how the alert appeared. Wait ten
+   seconds between tests.
+4. To check an actual command, leave **Shell integration** and **Command
+   finished notices** on, open a new bash or zsh terminal, run `sleep 15`,
+   and switch to another app before it finishes. Leave that terminal
+   unfocused on other devices too.
+
+**Command finished notices** covers commands lasting at least five seconds.
+**Terminal application alerts** controls background alerts from programs
+using OSC 9 or OSC 777. **Home Screen badges** marks the app icon on supported
+devices and clears it when you return. Test alerts bypass the two event
+filters and respect the badge setting.
+
+Tap a notification to return to the terminal. Expand **Last notification**
+to review up to ten recent alerts and open a terminal from the list. The
+browser keeps generic messages, timestamps and routing identifiers in local
+site storage for the current sign-in. Clearing site data removes this history.
+If storage is unavailable, notifications can still appear.
+
+**Turn off** under **Background notifications** disables delivery to this
+device. Subscriptions are tied to the current sign-in and selected user.
+After signing out or an expired sign-in, turn alerts on again if desired.
+
+The server sends an encrypted event with user, session and pane identifiers
+and a generic status. It omits command lines, terminal output and program
+messages. Delivery uses outbound HTTPS to the browser's push service
+(`web.push.apple.com`, `fcm.googleapis.com` or
+`updates.push.services.mozilla.com`). No inbound public port is needed.
+Keep the server running and reconnect to your private network to open a pane.
+Delivery is best effort. The server can drop queued alerts under load, and
+undelivered messages expire at the push service after five minutes.
+
+### Codex CLI alerts
+
+Enable **Terminal application alerts** in Tessera. To have Codex CLI send
+OSC 9 for completed turns and approval requests, merge these settings into
+the existing `[tui]` section in `~/.codex/config.toml` on the host. Add the
+section if it does not exist. Restart Codex CLI after editing.
+
+```toml
+[tui]
+notifications = ["agent-turn-complete", "approval-requested"]
+notification_method = "osc9"
+```
+
+Keep the terminal unfocused when testing. Both events use the same private
+“A terminal needs your attention” preview. Tessera does not inspect the
+prompt or response to identify Codex. See the
+[Codex notification events](https://learn.chatgpt.com/docs/config-file/config-advanced)
+and [TUI settings](https://learn.chatgpt.com/docs/config-file/config-reference).
 
 ## Copy, paste and links
 

@@ -91,7 +91,7 @@ func TestWebAppIconAssets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read embedded index: %v", err)
 	}
-	for _, name := range []string{"/apple-touch-icon.png", "tessera-app-icon-192.png"} {
+	for _, name := range []string{`rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3"`, "tessera-app-icon-192.png"} {
 		if !strings.Contains(string(index), name) {
 			t.Errorf("index.html does not reference %q", name)
 		}

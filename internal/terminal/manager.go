@@ -81,6 +81,8 @@ func newEpoch() string {
 }
 
 type Manager struct {
+	// Set before the first attachment. Alert delivery must never block the PTY.
+	Push     chan<- PushEvent
 	Files    *terminalfile.Broker
 	mu       sync.Mutex
 	sessions map[string]*ManagedSession

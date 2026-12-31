@@ -23,6 +23,12 @@ type Alert struct {
 	Seconds int  `json:"seconds,omitempty"`
 }
 
+// PushEvent deliberately excludes program messages and command lines.
+type PushEvent struct {
+	Workspace, Pane, Kind string
+	Failed                bool
+}
+
 const maximumPendingAlerts = 8
 
 // A program can ring the bell or notify in a loop. Bells reach browsers at
@@ -84,6 +90,12 @@ func (s *ManagedSession) publishAlertsLocked(notifications []terminalcore.Notifi
 }
 
 func (s *ManagedSession) publishAlertLocked(alert Alert) {
+	if !s.focused && s.manager != nil && s.manager.Push != nil && (alert.Kind == "notification" || alert.Kind == "command") {
+		select {
+		case s.manager.Push <- PushEvent{Workspace: s.workspaceID, Pane: s.paneID, Kind: alert.Kind, Failed: alert.Status != nil && *alert.Status != 0}:
+		default: // A slow push provider must not stall terminal output.
+		}
+	}
 	s.alertSequence++
 	alert.Type = "terminal-alert"
 	alert.Epoch = s.epoch

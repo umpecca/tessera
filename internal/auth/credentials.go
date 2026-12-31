@@ -81,30 +81,50 @@ func HashPassword(password []byte) (string, error) {
 // VerifyPassword checks password against a hash from HashPassword. Parameters
 // come from the hash, so stronger future defaults keep old hashes valid.
 func VerifyPassword(encoded string, password []byte) (bool, error) {
+	params, err := parsePasswordHash(encoded)
+	if err != nil {
+		return false, err
+	}
+	got := argon2.IDKey(password, params.salt, params.iterations, params.memory, params.threads, uint32(len(params.key)))
+	return subtle.ConstantTimeCompare(got, params.key) == 1, nil
+}
+
+// ValidatePasswordHash checks an inherited verifier without computing a new key.
+func ValidatePasswordHash(encoded string) error {
+	_, err := parsePasswordHash(encoded)
+	return err
+}
+
+type passwordHash struct {
+	memory, iterations uint32
+	threads            uint8
+	salt, key          []byte
+}
+
+func parsePasswordHash(encoded string) (passwordHash, error) {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
-		return false, errors.New("unsupported password hash")
+		return passwordHash{}, errors.New("unsupported password hash")
 	}
 	var version int
 	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
-		return false, errors.New("unsupported argon2 version")
+		return passwordHash{}, errors.New("unsupported argon2 version")
 	}
 	var memory, iterations uint32
 	var threads uint8
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &threads); err != nil ||
 		memory == 0 || memory > 1024*1024 || iterations == 0 || iterations > 64 || threads == 0 {
-		return false, errors.New("invalid argon2 parameters")
+		return passwordHash{}, errors.New("invalid argon2 parameters")
 	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil || len(salt) < 8 {
-		return false, errors.New("invalid password salt")
+		return passwordHash{}, errors.New("invalid password salt")
 	}
 	want, err := base64.RawStdEncoding.DecodeString(parts[5])
 	if err != nil || len(want) < 16 || len(want) > 64 {
-		return false, errors.New("invalid password hash")
+		return passwordHash{}, errors.New("invalid password hash")
 	}
-	got := argon2.IDKey(password, salt, iterations, memory, threads, uint32(len(want)))
-	return subtle.ConstantTimeCompare(got, want) == 1, nil
+	return passwordHash{memory, iterations, threads, salt, want}, nil
 }
 
 // CredentialTag identifies the password an account had when a sign-in was

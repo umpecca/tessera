@@ -76,7 +76,7 @@ printf 'ready\n' > "$TESSERA_UPDATE_READY_FILE"
 
 func TestSpawnReplacementReturnsStartError(t *testing.T) {
 	u := &Updater{exePath: filepath.Join(t.TempDir(), "missing-tessera")}
-	if err := u.spawnReplacement(time.Second); err == nil {
+	if err := u.spawnReplacement(time.Second, nil); err == nil {
 		t.Fatal("SpawnReplacement returned nil for a missing executable")
 	}
 }

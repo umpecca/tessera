@@ -1,3 +1,4 @@
+import { bindPushButton, canUsePush, updatePushCommands, openPushTarget } from "./web-push.mjs";
 import { predictionShowAboveMs } from "./terminal-prediction.mjs";
 import { clipboardBridgeNeedsUpdate } from "./clipboard-bridge.mjs";
 import { compatibilityDiagnostics, detectCompatibility } from "./compatibility.mjs";
@@ -29,6 +30,7 @@ import { minimumInterfaceFontSize, maximumInterfaceFontSize } from "./interface-
  *   preferences: () => ReturnType<typeof import("./preferences.mjs").createPreferences>,
  *   sessionList: () => ReturnType<typeof import("./session-list-view.mjs").createSessionList>,
  *   terminal: () => ReturnType<typeof import("./terminal-view.mjs").createTerminal>,
+ *   workspace: () => ReturnType<typeof import("./workspace-lifecycle.mjs").createWorkspace>,
  *   windows: () => ReturnType<typeof import("./window-list-view.mjs").createWindows>,
  * }} dependencies
  * @param {typeof globalThis} [platform] Browser capabilities; injectable for tests.
@@ -49,7 +51,7 @@ export function createSettings(dependencies, platform = globalThis) {
     const name = platform.document.createElement("strong");
     name.textContent = "System notifications";
     const detail = platform.document.createElement("span");
-    detail.textContent = "Show notifications from terminal programs (OSC 9 and OSC 777) and command finished notices as system notifications while Tessera is in the background. They always appear in the corner of the page. Saved in this browser.";
+    detail.textContent = "Show system alerts while this page is running in the background, where supported. Saved in this browser.";
     label.append(name, detail);
     const button = platform.document.createElement("button");
     button.type = "button";
@@ -72,7 +74,51 @@ export function createSettings(dependencies, platform = globalThis) {
     });
     update();
     row.append(label, button);
-    return row;
+    if (!canUsePush(platform.window, dependencies.navigation())) return row;
+
+    // Keep the page-only fallback available until this device opts into Push.
+    const fragment = platform.document.createDocumentFragment();
+    const pushRow = row.cloneNode(true);
+    pushRow.querySelector("strong").textContent = "Background notifications";
+    const pushButton = pushRow.querySelector("button");
+    pushButton.removeAttribute("title");
+    const pushDetail = pushRow.querySelector(".settings-row-label > span");
+    pushDetail.setAttribute("role", "status");
+    const owner = dependencies.navigation().currentUser;
+    const testRow = row.cloneNode(true);
+    testRow.querySelector("strong").textContent = "Device status";
+    const status = testRow.querySelector(".settings-row-label > span");
+    status.setAttribute("role", "status");
+    const test = testRow.querySelector("button");
+    test.textContent = "Send Test Notification";
+    test.removeAttribute("title");
+    const history = platform.document.createElement("details");
+    history.className = "notification-history";
+    const summary = platform.document.createElement("summary");
+    const list = platform.document.createElement("div");
+    history.append(summary, list);
+    const controls = { test, status, history, summary, list, open: target => {
+      feature.hideSettingsModal();
+      void openPushTarget(dependencies.navigation(), dependencies.terminal(), target);
+    } };
+    const option = (key, title, text) => {
+      const setting = feature.renderSettingsToggleRow(title, text, true, value => controls.change(key, value));
+      controls[key] = setting.querySelector("select");
+      return setting;
+    };
+    const applications = option("applications", "Terminal application alerts", "Receive background alerts from programs that send OSC 9 or OSC 777, including configured Codex sessions.");
+    const badges = option("badges", "Home Screen badges", "Mark the app icon when an alert arrives. Returning to Tessera clears the badge.");
+    const supportsBadge = typeof platform.window.navigator.clearAppBadge === "function";
+    fragment.append(pushRow, row, applications, badges, testRow, history);
+    void bindPushButton(platform, owner, dependencies.preferences(), pushButton, pushDetail, enabled => {
+      row.hidden = enabled;
+      applications.hidden = !enabled;
+      badges.hidden = !enabled || !supportsBadge;
+      testRow.hidden = !enabled;
+      history.hidden = !enabled;
+      update();
+    }, controls);
+    return fragment;
   }
 
   function openSettingsModal(options = {}) {
@@ -901,7 +947,18 @@ export function createSettings(dependencies, platform = globalThis) {
       actions: {
         defaultPaneFontSize: dependencies.preferences().setDefaultPaneFontSize, defaultTheme: dependencies.preferences().setDefaultTheme,
         theme: dependencies.preferences().applyTheme, windowWobble: dependencies.preferences().setWindowWobbleEnabled,
-        shellIntegration: dependencies.preferences().setTerminalShellIntegration, commandNotices: dependencies.preferences().setCommandNoticesEnabled, clearSelectionOnTyping: dependencies.preferences().setClearSelectionOnTyping, cursorBlink: dependencies.preferences().setCursorBlink,
+        shellIntegration: dependencies.preferences().setTerminalShellIntegration, commandNotices: async enabled => {
+          const nav = dependencies.navigation();
+          if (canUsePush(platform.window, nav)) {
+            try { await updatePushCommands(platform, nav.currentUser, enabled); }
+            catch {
+              feature.renderSettingsModal();
+              dependencies.workspace().setWorkspaceStatus("error", "Could not save notification preferences");
+              return;
+            }
+          }
+          dependencies.preferences().setCommandNoticesEnabled(enabled);
+        }, clearSelectionOnTyping: dependencies.preferences().setClearSelectionOnTyping, cursorBlink: dependencies.preferences().setCursorBlink,
         terminalWheel: dependencies.preferences().setTerminalWheelSensitivity, rdpWheel: dependencies.preferences().setRDPWheelSpeed,
         shortcuts: dependencies.navigation().openShortcuts, paintCoalescing: dependencies.preferences().setTerminalPaintCoalescing,
         outputCoalescing: dependencies.preferences().setTerminalOutputCoalescing,

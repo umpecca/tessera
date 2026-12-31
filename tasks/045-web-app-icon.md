@@ -65,3 +65,15 @@ after the iPadOS clarification.
 - git diff --check passed.
 - Pending physical verification with Safari > Share > Add to Home Screen
   on the updated HTTPS server. The cause of the fallback letter is unconfirmed.
+
+## Version the Apple touch icon (2026-12-31)
+
+Status: implemented, pending physical iPad verification. User approved linking to `/apple-touch-icon.png?v=3`
+to give Safari a fresh URL while retaining the existing unversioned paths.
+
+- [x] Workspace and sign-in HTML advertise the same versioned icon.
+- [x] Versioned and original icon URLs serve the same public PNG over both schemes.
+- [x] `go test -count=1 ./internal/httpapi ./web -run Icon -v` and `git diff --check` passed. Simulated requests returned identical embedded PNG bytes.
+- [ ] Confirm a newly installed HTTPS shortcut on a physical iPad after deployment.
+
+Updated the remote access troubleshooting URL and changelog. No icon artwork or server routing changes.

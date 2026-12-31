@@ -21,7 +21,7 @@ function fixture({ native = false, installed = true } = {}) {
   });
   const element = node(), input = node(element);
   const term = { isOpen: true, isDisposed: false, focus() { focusCalls++; input.focus(); } };
-  const pane = { id: "active", zIndex: 10, kind: "terminal", element, terminal: { term } };
+  const pane = { id: "active", zIndex: 10, kind: "terminal", element, terminalContainer: input, terminal: { term } };
   active = pane;
   const desktop = { rectangles: [pane], getActivePane: () => active }, phone = { phoneView: { active: false } };
   const workspace = { isLoadingWorkspace: false }, effects = [];
@@ -50,6 +50,47 @@ test("installed web apps restore the current foreground pane without selecting, 
   assert.equal(f.calls, 1);
 });
 
+test("Home Screen terminals recover delayed focus loss without refocusing a stable input", () => {
+  for (const initiallyFocused of [true, false]) {
+    const f = fixture();
+    if (initiallyFocused) f.input.focus();
+    f.controller.request();
+    const initialCalls = initiallyFocused ? 0 : 1;
+    for (let i = 0; i < 3; i++) f.drain();
+    assert.equal(f.calls, initialCalls);
+    f.doc.activeElement = f.doc.body;
+    f.drain();
+    assert.equal(f.doc.activeElement, f.input);
+    for (let i = 0; i < 15; i++) f.drain();
+    assert.equal(f.calls, initialCalls + 1);
+    assert.equal(f.timers.size, 0);
+    assert.deepEqual(f.effects, []);
+  }
+});
+
+test("a Home Screen recheck yields to user choices and protected UI", () => {
+  for (const change of [
+    f => f.doc.dispatchEvent(new Event("pointerdown")),
+    f => f.doc.dispatchEvent(new Event("keydown")),
+    f => { f.doc.activeElement = f.node(); },
+    f => f.setOverlays([f.node()]),
+    f => { f.doc.getSelection = () => ({ isCollapsed: false }); },
+    f => { f.phone.phoneView = { active: true, openPaneID: "active", mode: "scroll" }; },
+    f => f.setWorkspace("other"),
+  ]) {
+    const f = fixture();
+    createEvents(f.dependencies, f.platform).registerFocus();
+    f.input.focus();
+    f.doc.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(f.timers.size, 1);
+    f.doc.activeElement = f.doc.body;
+    change(f);
+    f.drain();
+    assert.equal(f.calls, 0);
+    assert.equal(f.timers.size, 0);
+  }
+});
+
 test("ordinary tabs stay unchanged and native apps require an explicit native request", () => {
   const ordinary = fixture({ installed: false });
   assert.equal(ordinary.controller.request(), false);
@@ -57,6 +98,7 @@ test("ordinary tabs stay unchanged and native apps require an explicit native re
   assert.equal(native.controller.request(), false);
   assert.equal(native.controller.request({ native: true }), true);
   assert.equal(ordinary.calls, 0); assert.equal(native.calls, 1);
+  assert.equal(native.timers.size, 0);
 });
 
 test("embedded app frames and selected DOM text are not disturbed", () => {
@@ -81,6 +123,7 @@ test("remote/browser panes use their existing input focus APIs", () => {
     if (kind === "vnc") f.pane.vnc = { rfb: { focus() { target.focus(); } } };
     assert.equal(f.controller.request(), true);
     assert.equal(f.doc.activeElement, target);
+    assert.equal(f.timers.size, 0);
   }
 });
 
@@ -140,7 +183,7 @@ test("temporary refusal of DOM focus is retried without injected input", () => {
   f.term.focus = () => {};
   assert.equal(f.controller.request(), false); assert.equal(f.timers.size, 1);
   f.term.focus = focus; f.drain();
-  assert.equal(f.doc.activeElement, f.input); assert.equal(f.timers.size, 0);
+  assert.equal(f.doc.activeElement, f.input); assert.equal(f.timers.size, 1);
 });
 
 test("native resume retries survive unrelated generic native focus events", () => {

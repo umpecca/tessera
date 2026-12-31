@@ -5,6 +5,7 @@ import { browserHelpAddress, browserLocalPortExamples, normalizeBrowserAddress }
 // has no DOM/network effects and the composition root can link cyclic UI actions.
 /**
  * @param {{
+ *   switcher: () => ReturnType<typeof import("./window-switcher-view.mjs").createSwitcher>,
  *   browser: () => ReturnType<typeof import("./browser-view.mjs").createBrowser>,
  *   deskbar: () => ReturnType<typeof import("./deskbar.mjs").createDeskbar>,
  *   desktop: () => ReturnType<typeof import("./desktop-panes.mjs").createDesktop>,
@@ -33,8 +34,10 @@ export function createHelp(dependencies, platform = globalThis) {
   }
 
   function hideHelpModal() {
+    if (feature.helpModal.hidden) return;
     feature.helpModal.hidden = true;
     feature.helpModal.replaceChildren();
+    dependencies.switcher().restorePaneFocusAfterOverlayDismiss(feature.helpModal);
   }
 
   function renderBrowserPortHelp(targetRect) {

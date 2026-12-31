@@ -1,0 +1,1 @@
+ALTER TABLE web_push_devices ADD COLUMN applications INTEGER NOT NULL DEFAULT 1;

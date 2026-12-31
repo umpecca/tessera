@@ -11,10 +11,10 @@ import (
 // Start the replacement in a new session so terminal or macOS application
 // cleanup for the old process cannot take the successor down with it. The
 // caller keeps running until the successor acknowledges successful startup.
-func restartReplacement(exePath string, args, env []string) error {
+func restartReplacement(exePath string, args, env []string, stdin *os.File) error {
 	cmd := exec.Command(exePath, args...)
 	cmd.Env = env
-	cmd.Stdin = os.Stdin
+	cmd.Stdin = stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

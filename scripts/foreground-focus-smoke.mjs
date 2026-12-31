@@ -7,6 +7,112 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+async function checkModalTabs(page) {
+  const expectFocus = async locator => {
+    await locator.waitFor({ state: "visible", timeout: 3000 });
+    assert.ok(await locator.evaluate(node => node === document.activeElement), `Expected focus on ${locator}`);
+  };
+  const tabTo = async (locator, reverse = false) => {
+    await page.keyboard.press(reverse ? "Shift+Tab" : "Tab");
+    await expectFocus(locator);
+  };
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("textbox", { name: "Command palette", exact: true });
+  const expectTyping = async () => {
+    await page.waitForFunction(() => document.activeElement?.closest(".terminal-container"), null, { timeout: 3000 });
+    const start = await page.evaluate(() => window.focusTestMessages.length);
+    await page.keyboard.press("x");
+    await page.waitForFunction(start => window.focusTestMessages.slice(start).some(m => m.binary || m.type === "input"), start, { timeout: 3000 });
+    await page.keyboard.press("Backspace");
+  };
+  await palette.fill("Tessera Sessions");
+  await tabTo(page.locator(".command-palette-item").first());
+  await tabTo(palette, true);
+  await page.keyboard.press("Enter");
+  const sessions = page.locator(".sessions-modal");
+  const search = sessions.locator("input");
+  await page.waitForSelector(".sessions-search-input:focus");
+  await page.keyboard.type("Sec");
+  await page.keyboard.press("Space");
+  assert.equal(await search.inputValue(), "Sec ");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+  const rename = sessions.getByRole("button", { name: "Rename" });
+  await tabTo(rename.first());
+  await page.keyboard.press("ArrowDown");
+  await expectFocus(rename.nth(1));
+  await page.keyboard.press("ArrowUp");
+  await expectFocus(rename.first());
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".session-action-modal input:focus");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".sessions-action:focus");
+  await expectFocus(rename.first());
+  await tabTo(search, true);
+  const action = page.locator(".session-action-modal");
+  const cancel = action.getByRole("button", { name: "Cancel" });
+  const name = action.locator("input");
+  for (const label of ["Create", "Rename"]) {
+    const opener = sessions.getByRole("button", { name: label === "Create" ? "Create Session" : label }).first();
+    if (label === "Create") {
+      await tabTo(sessions.getByRole("button", { name: "Close sessions" }), true);
+      await tabTo(opener, true);
+    } else {
+      await tabTo(sessions.getByRole("button", { name: "Close sessions" }));
+      await tabTo(search);
+      await tabTo(opener);
+    }
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".session-action-modal input:focus");
+    const submit = action.getByRole("button", { name: label, exact: true });
+    await tabTo(cancel);
+    await tabTo(submit);
+    await tabTo(name);
+    await tabTo(submit, true);
+    await tabTo(cancel, true);
+    await page.keyboard.press("Enter");
+    await action.waitFor({ state: "hidden" });
+    await page.waitForSelector(".sessions-modal button:focus");
+    await expectFocus(opener);
+  }
+  const destroyOpener = sessions.getByRole("button", { name: "Destroy" }).first();
+  await tabTo(destroyOpener);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".session-action-modal button:focus");
+  await expectFocus(cancel);
+  const destroy = action.getByRole("button", { name: "Destroy" });
+  await tabTo(destroy);
+  await tabTo(cancel);
+  await tabTo(destroy, true);
+  await tabTo(cancel, true);
+  await page.keyboard.press("Enter");
+  await action.waitFor({ state: "hidden" });
+  await page.waitForSelector(".sessions-action:focus");
+  await expectFocus(destroyOpener);
+  await page.keyboard.press("Escape");
+  await sessions.waitFor({ state: "hidden" });
+  await expectTyping();
+
+  for (const [command, selector] of [
+    ["Help", ".help-modal"], ["Create Session", ".session-action-modal"],
+    ["Destroy Session", ".session-action-modal"], ["Set Window Title", ".rename-window-modal"],
+    ["Find in Terminal", ".terminal-find"],
+  ]) {
+    await page.keyboard.press("Control+k");
+    await palette.fill(command);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(selector + " :focus", { timeout: 3000 });
+    if (command === "Find in Terminal") {
+      const close = page.getByRole("button", { name: "Close (Escape)", exact: true });
+      await tabTo(close);
+      await tabTo(page.locator(".terminal-find-input"));
+      await tabTo(close, true);
+    }
+    await page.keyboard.press("Escape");
+    await page.locator(selector).waitFor({ state: "hidden", timeout: 3000 });
+    await expectTyping();
+  }
+}
+
 const arg = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) || fallback;
 const binary = arg("binary");
 if (!binary) throw new Error("--binary is required");
@@ -27,7 +133,7 @@ try {
     const timeout = setTimeout(() => reject(new Error(`Startup timeout: ${log}`)), 15000);
     const consume = bytes => {
       log += bytes;
-      const match = log.match(/Tessera listening at (http:\/\/127\.0\.0\.1:\d+)/);
+      const match = log.match(/Tessera listening(?: at |\s+HTTP:\s+)(http:\/\/127\.0\.0\.1:\d+)/);
       if (match) { clearTimeout(timeout); resolve(match[1]); }
     };
     server.stdout.on("data", consume); server.stderr.on("data", consume);
@@ -46,6 +152,11 @@ try {
   await api(route, workspace);
   const settings = await api("/api/users/default/settings");
   await api("/api/users/default/settings", { ...settings, terminalShellIntegrationOff: true });
+  // Enable the Destroy button in the isolated workspace without deleting anything.
+  const second = await fetch(base + "/api/users/default/sessions", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Second" }),
+  });
+  assert.ok(second.ok, `create fixture session: ${second.status}`);
   const paneSelector = '.rectangle[data-pane-id="focus-terminal"]';
   for (const browserName of ["chromium", "webkit"]) {
     browser = await engines[browserName].launch({ headless: true });
@@ -73,7 +184,7 @@ try {
             }
           };
         }, mode);
-        await page.goto(base);
+        await page.goto(base + "/users/default/sessions/" + listing.sessions[0].id);
         await page.waitForFunction(selector => !document.documentElement.dataset.startup && document.querySelector(`${selector} canvas`), paneSelector);
         await page.bringToFront();
         await page.waitForFunction(() => document.hasFocus());
@@ -92,6 +203,14 @@ try {
         } else {
           await page.waitForFunction(selector => document.querySelector(`${selector} .terminal-container`).contains(document.activeElement), paneSelector);
           if (mode === "standalone") {
+            // Simulate a late blur both after a successful restore and when
+            // the original foreground event found the terminal still focused.
+            for (const alreadyFocused of [false, true]) {
+              if (alreadyFocused) await trigger();
+              await page.waitForTimeout(180);
+              await blur();
+              await page.waitForFunction(selector => document.querySelector(`${selector} .terminal-container`).contains(document.activeElement), paneSelector, { timeout: 2000 });
+            }
             // Headless tab activation need not emit focus/visibility events.
             // Exercise each lifecycle hook explicitly, with real input DOM.
             for (const event of ["focus", "visibilitychange"]) {
@@ -133,6 +252,10 @@ try {
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog", { name: "Settings", exact: true }); await dialog.waitFor();
         await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Close settings");
+        await page.keyboard.press("Tab");
+        assert.ok(await dialog.locator(".settings-category-button").first().evaluate(node => node === document.activeElement));
+        await page.keyboard.press("Shift+Tab");
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Close settings");
         await blur(); await trigger();
         assert.equal(await focused(), false, "a visible Settings dialog blocks pane focus");
         await dialog.getByRole("button", { name: "Close settings", exact: true }).click();
@@ -140,10 +263,14 @@ try {
         await page.getByRole("textbox", { name: "Command palette", exact: true }).fill("Find in Terminal");
         await page.keyboard.press("Enter");
         await page.getByRole("searchbox", { name: "Find in terminal", exact: true }).waitFor();
+        // Let the palette's scheduled focus handoff finish before simulating
+        // a separate foreground event with a deliberately blurred Find field.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
         if (mode === "native") await page.evaluate(() => window.tesseraNativeApp.perform("suspend"));
         await blur(); await trigger();
         assert.equal(await focused(), false, "even a blurred terminal find field blocks terminal typing");
         await page.locator(".terminal-find").getByRole("button", { name: "Close (Escape)", exact: true }).click();
+        await checkModalTabs(page);
         assert.deepEqual(errors, []);
         console.log(JSON.stringify({ browserName, browser: browser.version(), mode, focus: "passed", overlays: "respected", find: "respected", syntheticInput: "none", focusOnlyShellResize: "none" }));
       } catch (error) {

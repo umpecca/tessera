@@ -5,6 +5,7 @@
 // has no DOM/network effects and the composition root can link cyclic UI actions.
 /**
  * @param {{
+ *   switcher: () => ReturnType<typeof import("./window-switcher-view.mjs").createSwitcher>,
  *   menus: () => ReturnType<typeof import("./workspace-menus.mjs").createMenus>,
  *   navigation: () => ReturnType<typeof import("./session-navigation.mjs").createNavigation>,
  *   palette: () => ReturnType<typeof import("./command-palette.mjs").createPalette>,
@@ -45,16 +46,34 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
   }
 
   function hideSessionsModal() {
+    if (feature.sessionsModal.hidden) return;
     feature.sessionsModal.hidden = true;
     feature.sessionsModal.replaceChildren();
+    dependencies.switcher().restorePaneFocusAfterOverlayDismiss(feature.sessionsModal);
     feature.sessionsSearchInput = null;
     feature.sessionsList = null;
     feature.sessionEntries = [];
   }
 
+  let sessionActionOpener = null;
+
   function hideSessionActionModal() {
+    if (feature.sessionActionModal.hidden) return;
+    const opener = sessionActionOpener;
+    sessionActionOpener = null;
     feature.sessionActionModal.hidden = true;
     feature.sessionActionModal.replaceChildren();
+    if (feature.sessionsModal.hidden) {
+      dependencies.switcher().restorePaneFocusAfterOverlayDismiss(feature.sessionActionModal);
+      return;
+    }
+    // A successful rename or destroy rebuilds the list before the next frame.
+    platform.window.requestAnimationFrame(() => {
+      if (feature.sessionsModal.hidden || !feature.sessionActionModal.hidden ||
+          platform.document.activeElement !== platform.document.body) return;
+      const target = opener?.isConnected && !opener.disabled ? opener : feature.sessionsSearchInput;
+      target?.focus();
+    });
   }
 
   function renderSessionsModal() {
@@ -162,17 +181,23 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
   }
 
   function handleSessionsKeyboard(event) {
-    if (event.target.closest("button") && event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-      return;
-    }
+    if (event.isComposing) return;
+    const button = event.target.closest("button");
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const rows = [...feature.sessionsList.querySelectorAll(".sessions-row")];
+      const current = button ? rows.indexOf(button.closest(".sessions-row")) : feature.sessionSelection;
+      if (!rows.length || current < 0) return;
       event.preventDefault();
-      if (feature.sessionEntries.length) {
-        feature.sessionSelection = (feature.sessionSelection + (event.key === "ArrowDown" ? 1 : -1) + feature.sessionEntries.length) % feature.sessionEntries.length;
-        feature.renderSessionsResults();
-        feature.sessionsList?.querySelectorAll(".sessions-row")[feature.sessionSelection]?.scrollIntoView({ block: "nearest" });
+      const next = (current + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      rows[feature.sessionSelection].classList.remove("is-selected");
+      feature.sessionSelection = next;
+      rows[next].classList.add("is-selected");
+      if (button) {
+        const column = [...rows[current].querySelectorAll("button")].indexOf(button);
+        rows[next].querySelectorAll("button")[column].focus({ preventScroll: true });
       }
-    } else if (event.key === "Enter" || event.key === " ") {
+      rows[next].scrollIntoView({ block: "nearest" });
+    } else if (!button && event.key === "Enter") {
       event.preventDefault();
       const session = feature.sessionEntries[feature.sessionSelection]?.session;
       if (session) {
@@ -185,6 +210,7 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
   }
 
   function openSessionNameDialog(mode, session = null) {
+    sessionActionOpener = feature.sessionsModal.contains(platform.document.activeElement) ? platform.document.activeElement : null;
     feature.sessionActionModal.replaceChildren();
     const panel = platform.document.createElement("section");
     panel.className = "settings-panel rename-window-panel";
@@ -263,6 +289,7 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
   }
 
   function openDestroySessionDialog(session) {
+    sessionActionOpener = feature.sessionsModal.contains(platform.document.activeElement) ? platform.document.activeElement : null;
     feature.sessionActionModal.replaceChildren();
     const panel = platform.document.createElement("section");
     panel.className = "settings-panel rename-window-panel";
@@ -342,6 +369,12 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
     feature.sessionActionModal = platform.document.createElement("div");
     feature.sessionActionModal.className = "settings-modal session-action-modal";
     feature.sessionActionModal.hidden = true;
+    feature.sessionActionModal.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      feature.hideSessionActionModal();
+    });
     feature.sessionActionModal.addEventListener("pointerdown", (event) => {
       if (event.target === feature.sessionActionModal) {
         feature.hideSessionActionModal();

@@ -1,0 +1,1 @@
+ALTER TABLE web_push_devices ADD COLUMN badges INTEGER NOT NULL DEFAULT 1;

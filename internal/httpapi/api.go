@@ -18,6 +18,7 @@ import (
 )
 
 type API struct {
+	Push      *WebPush
 	Store     *store.Store
 	Terminals *terminal.Manager
 	WebFS     fs.FS
@@ -62,6 +63,7 @@ type API struct {
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/health", a.health)
+	mux.HandleFunc("/api/web-push", a.webPush)
 	mux.HandleFunc("GET /api/speed-test/ping", speedPing)
 	mux.HandleFunc("GET /api/speed-test/download", speedDownload)
 	mux.HandleFunc("POST /api/speed-test/upload", speedUpload)

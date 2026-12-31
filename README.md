@@ -25,6 +25,26 @@ printf '%s\n' "$TESSERA_PASSWORD" | tessera \
 unset TESSERA_PASSWORD
 ```
 
+On Apple Silicon Macs, run [the launcher](scripts/start-tessera-macos.sh)
+from the directory containing `tessera-darwin-arm64`. For example, with the
+binary in the repository root, use the following command.
+
+```sh
+./scripts/start-tessera-macos.sh
+```
+
+Enter your DNS hostname without a scheme or port, then type your password
+at the hidden prompt. The launcher listens on `0.0.0.0:7331` and uses your
+macOS username by default. Set `TESSERA_USERNAME` to choose another sign-in
+name. Pass `-allow-http-sign-in` only over an already encrypted connection
+such as Tailscale or another VPN.
+
+Self-updates keep this CLI account active by passing its password hash through
+a private pipe to the replacement process. A fresh launch still requires the
+password. If an older version reports `current server restored` after a CLI
+password error during update, stop the restored server and rerun your launch
+command with the same password to start the installed version.
+
 Open **`https://studio.example.com:7332`** after enabling **Settings → Local
 HTTPS**, setting its listen address to `0.0.0.0:7332` and certificate DNS name
 to `studio.example.com`, and trusting Tessera's CA on your devices. These HTTPS

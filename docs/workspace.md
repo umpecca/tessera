@@ -115,6 +115,25 @@ this order. Reordering preserves window positions, stacking, and contents;
 minimized windows keep their place and can be moved in the list. Cycling skips
 minimized windows. New windows append, and reorder controls stop at the ends.
 
+## Keyboard navigation in dialogs
+
+Press **Tab** to move forward or **Shift+Tab** to move backward through the
+visible, enabled controls in the frontmost dialog. Focus wraps at either end.
+Press **Enter** on a focused button to activate it.
+
+In **Create Session** and **Rename Session**, Tab moves from the name field to
+**Cancel**, then to **Create** or **Rename**. **Destroy Session** opens on
+**Cancel**. Press Tab once to focus **Destroy**.
+
+In **Sessions**, type a name including spaces, use **↑** and **↓** to select
+a result, then press **Enter** to switch. With **Rename** or **Destroy**
+focused, the arrows move to the same button in another row. **Escape** or
+**Cancel** returns you to the button that opened the dialog. Press **Escape**
+again to leave Sessions and resume typing in the active pane.
+
+Closing **Help**, **Set Window Title**, or a session dialog opened directly
+from the command palette also returns focus to the active pane.
+
 ## Settings
 
 Open **Settings** from the Deskbar or command palette. A category sidebar on

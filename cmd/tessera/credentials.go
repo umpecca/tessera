@@ -9,6 +9,7 @@ import (
 
 	"tessera/internal/auth"
 	"tessera/internal/httpapi"
+	"tessera/internal/update"
 )
 
 type credentialFlags struct {
@@ -18,6 +19,10 @@ type credentialFlags struct {
 }
 
 func (f *credentialFlags) account(mode string, users []string, stdin io.Reader) (*auth.Account, error) {
+	inherited := update.ReplacementHashInput()
+	if inherited && !f.fromStdin {
+		return nil, errors.New("unexpected update credential input")
+	}
 	if !f.usernameSet && !f.passwordSet && !f.stdinSet {
 		return nil, nil
 	}
@@ -35,6 +40,15 @@ func (f *credentialFlags) account(mode string, users []string, stdin io.Reader) 
 	}
 	if err := auth.ValidateName(f.username); err != nil {
 		return nil, fmt.Errorf("-username: %w", err)
+	}
+	if inherited {
+		data, err := io.ReadAll(io.LimitReader(stdin, update.MaxReplacementHashBytes+1))
+		defer clear(data)
+		hash := string(data)
+		if err != nil || len(data) > update.MaxReplacementHashBytes || auth.ValidatePasswordHash(hash) != nil {
+			return nil, errors.New("invalid update credential input")
+		}
+		return &auth.Account{Name: f.username, Hash: hash, Admin: true}, nil
 	}
 	password := []byte(f.password)
 	f.password = ""
@@ -54,4 +68,11 @@ func (f *credentialFlags) account(mode string, users []string, stdin io.Reader) 
 		return nil, fmt.Errorf("CLI password: %w", err)
 	}
 	return &auth.Account{Name: f.username, Hash: hash, Admin: true}, nil
+}
+
+func (f *credentialFlags) spawnReplacement(updater *update.Updater, account *auth.Account) error {
+	if f.fromStdin {
+		return updater.SpawnReplacementWithHash(account.Hash)
+	}
+	return updater.SpawnReplacement()
 }

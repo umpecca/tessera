@@ -26,6 +26,7 @@ export function createForegroundFocus(dependencies, platform = globalThis) {
     if (!pane) return false;
     const workspace = dependencies.navigation().workspaceID;
     const requestID = generation;
+    const watchTerminal = win.tesseraNativeDevice !== "ipad" && pane.kind === "terminal";
 
     function attempt(count) {
       timer = null;
@@ -42,21 +43,27 @@ export function createForegroundFocus(dependencies, platform = globalThis) {
       const focused = doc.activeElement;
       const selection = doc.getSelection?.();
       if (selection && !selection.isCollapsed) return false;
+      const retry = () => {
+        if (requestID === generation && count < 10) timer = win.setTimeout(() => attempt(count + 1), 100);
+        return false;
+      };
+      // During Home Screen resume, WebKit can still report the terminal as
+      // focused before dropping focus. Observe it within the same retry budget.
+      if (watchTerminal && focused && pane.terminalContainer?.contains(focused)) return retry();
       // Keep form fields, search, selection/compose controls, frames and other
       // deliberate targets. A pane's outer frame itself can yield to its input.
       if (focused && focused !== doc.body && focused !== doc.documentElement && focused !== pane.element) return false;
       const panes = dependencies.desktop().rectangles.filter(rect => !rect.minimized && visible(rect.element));
       if (paneNeedsRaise(panes, pane)) return false;
-      const retry = () => {
-        if (count < 10) timer = win.setTimeout(() => attempt(count + 1), 100);
-        return false;
-      };
       if (!doc.hasFocus() || dependencies.workspace().isLoadingWorkspace || !visible(pane.element)) return retry();
       // A reconnect can leave a pane present while its local input is not ready.
       if (pane.kind === "terminal" && (!pane.terminal?.term?.isOpen || pane.terminal.term.isDisposed)) return retry();
       focusPane(pane);
       const target = doc.activeElement;
-      if (target && target !== doc.body && target !== doc.documentElement && pane.element.contains(target)) return true;
+      if (target && target !== doc.body && target !== doc.documentElement && pane.element.contains(target)) {
+        if (watchTerminal && pane.terminalContainer?.contains(target)) retry();
+        return true;
+      }
       // WebKit may briefly refuse programmatic focus while foregrounding. Keep
       // retries bounded and cancellable; never synthesize a click or keystroke.
       return retry();

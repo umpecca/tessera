@@ -256,7 +256,7 @@ func TestAssetsOnDiskAreNeitherRewrittenNorCachedForGood(t *testing.T) {
 }
 
 func TestHomeScreenTouchIcon(t *testing.T) {
-	const link = `rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"`
+	const link = `rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3"`
 	if !strings.Contains(loginPageSource, link) {
 		t.Error("missing sign-in page touch icon")
 	}
@@ -265,12 +265,12 @@ func TestHomeScreenTouchIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := (&API{WebFS: web.Files}).staticFiles()
-	for _, path := range []string{"/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"} {
-		if !publicPath(path) {
-			t.Errorf("%s requires sign-in", path)
-		}
+	for _, path := range []string{"/apple-touch-icon.png?v=3", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"} {
 		for _, scheme := range []string{"http", "https"} {
 			req := httptest.NewRequest(http.MethodGet, scheme+"://example.test"+path, nil)
+			if !publicPath(req.URL.Path) {
+				t.Errorf("%s requires sign-in", req.URL)
+			}
 			rec := httptest.NewRecorder()
 			handler(rec, req)
 			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), want) {

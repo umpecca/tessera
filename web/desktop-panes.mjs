@@ -761,8 +761,10 @@ export function createDesktop(dependencies, platform = globalThis) {
   }
 
   function hideRenameWindowModal() {
+    if (feature.renameWindowModal.hidden) return;
     feature.renameWindowModal.hidden = true;
     feature.renameWindowModal.replaceChildren();
+    dependencies.switcher().restorePaneFocusAfterOverlayDismiss(feature.renameWindowModal);
   }
 
   function clearActivePane() {

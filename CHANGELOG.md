@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- Closing Help, Sessions, Create or Destroy Session, or Set Window Title
+  restores keyboard focus to the active pane. [Sessions](docs/workspace.md#keyboard-navigation-in-dialogs)
+  accepts spaces in searches, keeps focus on row actions during arrow navigation
+  and returns to the opening button on Escape or Cancel. Terminal Find now cycles
+  through enabled controls with Tab and Shift+Tab and closes with Escape from any control.
+
+- Signed-in HTTPS users can enable [Background notifications](docs/terminal.md#background-notifications)
+  in **Settings → Terminal**. Get private alerts when long commands finish or
+  programs request attention, even with the Home Screen app closed. Tap an
+  alert to reopen its terminal. Use **Send Test Notification** to check
+  delivery, choose which alerts and badges appear on each device, and review
+  the ten most recent notifications. See [Codex CLI alerts](docs/terminal.md#codex-cli-alerts)
+  for completion and approval notifications.
+
+- Tab and Shift+Tab now move between fields and buttons in the active web
+  dialog, including Create, Rename, and Destroy Session on iPad.
+
+- The sign-in page and workspace now use a fresh icon URL so Safari can
+  fetch the blue-purple Tessera icon when adding a Home Screen shortcut.
+
+- The installed Home Screen web app now restores terminal focus if it drops
+  shortly after switching back from another app.
+
+- Apple Silicon Mac users can run `scripts/start-tessera-macos.sh` to enter
+  their DNS hostname and password interactively.
+
+- Self-updates now preserve CLI sign-in with `-password-stdin` without trying
+  to read the password a second time.
+
 - Automated iPad app builds are temporarily paused. Server releases can
   ship independently. [Local IPA builds](apple/README.md) remain available.
 

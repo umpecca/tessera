@@ -14,7 +14,7 @@ test("the application entry point contains only feature composition and startup"
   assert.equal(bindings.length, imports.length);
   assert.ok(app.split("\n").length < 500);
   assert.doesNotMatch(app, /function\s+\w+\(|document\.|fetch\(|addEventListener\(|querySelector\(/);
-  assert.ok(app.trimEnd().endsWith("void navigation.openStartupWorkspace();"));
+  assert.ok(app.trimEnd().endsWith("const startup = navigation.openStartupWorkspace();\nstartPushNavigation(window, navigation, terminal, startup);"));
 });
 
 test("every feature factory is inert and every declared cross-feature dependency resolves", async () => {

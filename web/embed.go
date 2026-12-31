@@ -15,7 +15,7 @@ import "embed"
 //go:embed settings-dialog.mjs
 //go:embed interface-font.mjs
 //go:embed native-app.mjs
-//go:embed foreground-focus.mjs
+//go:embed foreground-focus.mjs web-push.mjs push-worker.js
 //go:embed terminal-connections.mjs
 //go:embed rdp-controller.mjs
 //go:embed desktop-panes.mjs desktop-geometry.mjs desktop-interactions.mjs

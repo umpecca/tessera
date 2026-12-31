@@ -14,6 +14,7 @@ import (
 )
 
 type App struct {
+	Push      *httpapi.WebPush
 	Store     *store.Store
 	Terminals *terminal.Manager
 	WebFS     fs.FS
@@ -43,6 +44,7 @@ func (a *App) Handler() http.Handler {
 		webFS = web.Files
 	}
 	api := &httpapi.API{
+		Push:                a.Push,
 		Store:               a.Store,
 		Terminals:           terminalManager,
 		WebFS:               webFS,
@@ -63,5 +65,8 @@ func (a *App) Handler() http.Handler {
 		authOptions.AuditRetention = a.Security.AuditRetention
 	}
 	authenticated := httpapi.NewAuthHandler(mux, a.Store, authOptions)
+	if a.Push != nil {
+		a.Push.Start(api, authenticated)
+	}
 	return httpapi.NewSecurityHandler(httpapi.NewCompressionHandler(authenticated), a.Store, a.Security)
 }

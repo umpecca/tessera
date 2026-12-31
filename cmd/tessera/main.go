@@ -187,7 +187,8 @@ serve:
 				// reliable prerequisite for lifecycle progress: systray.Quit
 				// can remove the tray item without returning from RunTray.
 				// Complete the handoff here, then terminate the stopped host.
-				if err := restartUpdatedServer(controller.Stop, controller.Start, updater.SpawnReplacement); err != nil {
+				spawn := func() error { return credentials.spawnReplacement(updater, runtimeAccount) }
+				if err := restartUpdatedServer(controller.Stop, controller.Start, spawn); err != nil {
 					log.Printf("restart updated executable: %v", err)
 					restartCh = nil
 					continue

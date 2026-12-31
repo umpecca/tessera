@@ -1,3 +1,4 @@
+import { startPushNavigation } from "./web-push.mjs";
 import { createDesktop } from "./desktop-panes.mjs";
 import { createGeometry } from "./desktop-geometry.mjs";
 import { createInteractions } from "./desktop-interactions.mjs";
@@ -245,6 +246,7 @@ const deskbar = createDeskbar({
   workspace: () => workspace,
 });
 const sessionsDialog = createSessionsDialog({
+  switcher: () => switcher,
   menus: () => menus,
   navigation: () => navigation,
   palette: () => palette,
@@ -262,11 +264,13 @@ const settings = createSettings({
   sessionList: () => sessionList,
   terminal: () => terminal,
   windows: () => windows,
+  workspace: () => workspace,
 });
 const https = createHttps({
   deskbar: () => deskbar,
 });
 const help = createHelp({
+  switcher: () => switcher,
   browser: () => browser,
   deskbar: () => deskbar,
   desktop: () => desktop,
@@ -454,4 +458,5 @@ geometry.registerViewportScroll();
 clipboard.initializeEmptyCopyStatusHideMs();
 
 // All feature state, DOM and listeners are ready before the first request.
-void navigation.openStartupWorkspace();
+const startup = navigation.openStartupWorkspace();
+startPushNavigation(window, navigation, terminal, startup);

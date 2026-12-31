@@ -77,18 +77,20 @@ export class TerminalFindBar {
       if (this.timer !== null) this.cancel(this.timer);
       this.timer = this.schedule(() => { this.timer = null; this.term.search(this.input.value); }, terminalFindTypingDelayMs);
     });
-    this.input.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.isComposing) {
-        event.preventDefault();
-        this.flush();
-        this.select(!event.shiftKey);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        this.close();
-      }
-      // Keys typed here are the input's, not the terminal's or the page's.
-      event.stopPropagation();
-    });
+    for (const control of [this.input, this.olderButton, this.newerButton, this.closeButton]) {
+      control.addEventListener("keydown", event => {
+        event.stopPropagation();
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          this.close();
+        } else if (control === this.input && event.key === "Enter") {
+          event.preventDefault();
+          this.flush();
+          this.select(!event.shiftKey);
+        }
+      });
+    }
     this.subscription = term.onSearchChange(results => this.show(results));
     this.show(null);
   }
@@ -127,8 +129,10 @@ export class TerminalFindBar {
   show(results) {
     this.status.textContent = terminalFindStatus(results);
     const selected = results?.selected ?? -1;
+    const focused = document.activeElement;
     this.olderButton.disabled = !results?.count || selected >= results.count - 1;
     this.newerButton.disabled = !results?.count || selected <= 0;
+    if (this.isOpen && (focused === this.olderButton || focused === this.newerButton) && focused.disabled) this.input.focus();
     this.element.classList.toggle("is-empty", Boolean(results && !results.count));
   }
 

@@ -38,7 +38,7 @@ function fakeDocument() {
     setAttribute(name, value) { this.attributes[name] = value; }
     addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
     dispatch(type, event = {}) { const full = { preventDefault() { this.prevented = true; }, stopPropagation() {}, ...event }; for (const listener of this.listeners[type] || []) listener(full); return full; }
-    focus() { fakeDocument.focused = this; }
+    focus() { document.activeElement = this; }
     select() { this.selected = true; }
     remove() { this.removed = true; }
   }
@@ -66,7 +66,7 @@ test("the find bar searches as you type, moves with Enter and closes with Escape
     assert.equal(bar.isOpen, false);
     bar.open();
     assert.equal(bar.isOpen, true);
-    assert.equal(fakeDocument.focused, bar.input);
+    assert.equal(document.activeElement, bar.input);
     bar.input.value = "ne"; bar.input.dispatch("input");
     bar.input.value = "needle"; bar.input.dispatch("input");
     assert.equal(timers.size, 1, "typing waits for a pause");
@@ -144,4 +144,27 @@ test("search highlights: yellow matches, the selected one orange, dark text, a s
   r.renderCellBackground(cell, 4, 2);
   r.renderCellText(cell, 4, 2);
   assert.deepEqual(drawn, [["background", 4, 2], ["text", 200, 17, 4, 2]], "the text selection shows instead");
+});
+
+test("Find keeps keyboard focus at the last match and Escape works on every button", () => {
+  globalThis.document = fakeDocument();
+  const term = fakeTerm();
+  const bar = new TerminalFindBar({ term, container: document.createElement("div") });
+  try {
+    bar.open();
+    term.emit({ count: 3, selected: 1 });
+    bar.olderButton.focus();
+    term.emit({ count: 3, selected: 2 });
+    assert.equal(document.activeElement, bar.input);
+    for (const button of [bar.olderButton, bar.newerButton, bar.closeButton]) {
+      bar.open();
+      term.emit({ count: 3, selected: 1 });
+      button.focus();
+      assert.ok(button.dispatch("keydown", { key: "Escape" }).prevented);
+      assert.equal(bar.isOpen, false);
+    }
+  } finally {
+    bar.dispose();
+    delete globalThis.document;
+  }
 });
