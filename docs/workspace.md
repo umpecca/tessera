@@ -121,7 +121,7 @@ Press **Tab** to move forward or **Shift+Tab** to move backward through the
 visible, enabled controls in the frontmost dialog. Focus wraps at either end.
 Press **Enter** on a focused button to activate it.
 
-In **Create Session** and **Rename Session**, Tab moves from the name field to
+In **New Session** and **Rename Session**, Tab moves from the name field to
 **Cancel**, then to **Create** or **Rename**. **Destroy Session** opens on
 **Cancel**. Press Tab once to focus **Destroy**.
 

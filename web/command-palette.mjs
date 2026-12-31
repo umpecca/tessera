@@ -112,7 +112,7 @@ export function createPalette(dependencies, platform = globalThis) {
     }
     commands.push({ id: "settings", label: "Settings...", aliases: ["preferences"], hint: "workspace", run: () => dependencies.settings().openSettingsModal() });
     commands.push({ id: "sessions", label: "Tessera Sessions...", hint: dependencies.navigation().currentSessionName || "manage", run: () => void dependencies.sessionsDialog().openSessionsModal() });
-    commands.push({ id: "new-session", label: "Create Session...", hint: "session", run: () => dependencies.sessionsDialog().openSessionNameDialog("create") });
+    commands.push({ id: "new-session", label: "New Session...", aliases: ["create session"], hint: "session", run: () => dependencies.sessionsDialog().openSessionNameDialog("create") });
     if (dependencies.navigation().sessions.length > 1) {
       const current = dependencies.navigation().sessions.find((session) => session.id === dependencies.navigation().currentSessionID);
       if (current) {

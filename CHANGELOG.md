@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Renamed **Create Session** to **New Session** in the web app. Both names still work in command palette searches.
+
 - Closing Help, Sessions, Create or Destroy Session, or Set Window Title
   restores keyboard focus to the active pane. [Sessions](docs/workspace.md#keyboard-navigation-in-dialogs)
   accepts spaces in searches, keeps focus on row actions during arrow navigation

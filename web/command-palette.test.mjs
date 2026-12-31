@@ -142,3 +142,14 @@ test("Connection Speed Test is searchable on desktop and phone", () => {
     assert.ok(command.aliases.includes("ping"));
   }
 });
+
+test("New Session ranks first under both its current and previous name", () => {
+  const { palette } = fixture();
+  palette.openCommandPalette();
+  for (const query of ["New Session", "Create Session"]) {
+    palette.commandPaletteInput.value = query;
+    palette.renderPaletteResults();
+    assert.equal(palette.paletteEntries[0].id, "new-session");
+    assert.equal(palette.paletteEntries[0].label, "New Session...");
+  }
+});

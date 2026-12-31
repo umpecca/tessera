@@ -52,7 +52,7 @@ async function checkModalTabs(page) {
   const cancel = action.getByRole("button", { name: "Cancel" });
   const name = action.locator("input");
   for (const label of ["Create", "Rename"]) {
-    const opener = sessions.getByRole("button", { name: label === "Create" ? "Create Session" : label }).first();
+    const opener = sessions.getByRole("button", { name: label === "Create" ? "New Session" : label }).first();
     if (label === "Create") {
       await tabTo(sessions.getByRole("button", { name: "Close sessions" }), true);
       await tabTo(opener, true);
@@ -63,6 +63,7 @@ async function checkModalTabs(page) {
     }
     await page.keyboard.press("Enter");
     await page.waitForSelector(".session-action-modal input:focus");
+    await action.getByRole("heading", { name: label === "Create" ? "New Session" : "Rename Session", exact: true }).waitFor();
     const submit = action.getByRole("button", { name: label, exact: true });
     await tabTo(cancel);
     await tabTo(submit);
@@ -93,7 +94,7 @@ async function checkModalTabs(page) {
   await expectTyping();
 
   for (const [command, selector] of [
-    ["Help", ".help-modal"], ["Create Session", ".session-action-modal"],
+    ["Help", ".help-modal"], ["New Session", ".session-action-modal"],
     ["Destroy Session", ".session-action-modal"], ["Set Window Title", ".rename-window-modal"],
     ["Find in Terminal", ".terminal-find"],
   ]) {

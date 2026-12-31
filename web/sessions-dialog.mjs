@@ -94,7 +94,7 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
     const createButton = platform.document.createElement("button");
     createButton.type = "button";
     createButton.className = "settings-background-button";
-    createButton.textContent = "Create Session";
+    createButton.textContent = "New Session";
     createButton.addEventListener("click", () => feature.openSessionNameDialog("create"));
     const closeButton = platform.document.createElement("button");
     closeButton.type = "button";
@@ -219,7 +219,7 @@ export function createSessionsDialog(dependencies, platform = globalThis) {
     const titleBar = platform.document.createElement("div");
     titleBar.className = "settings-title";
     const title = platform.document.createElement("h2");
-    title.textContent = mode === "create" ? "Create Session" : "Rename Session";
+    title.textContent = mode === "create" ? "New Session" : "Rename Session";
     titleBar.appendChild(title);
     const form = platform.document.createElement("form");
     form.className = "settings-content session-action-content";
